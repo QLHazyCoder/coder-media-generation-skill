@@ -340,7 +340,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--continue-retry", action="store_true", help="start another retry round after user confirmation")
     parser.add_argument("--state", help="workflow state file returned by --begin")
     parser.add_argument("--prompt", help="image prompt")
-    parser.add_argument("--image", help="local input image for a GPT Image 2 edit workflow")
+    parser.add_argument("--image", help="local input image for an image edit workflow")
     parser.add_argument("--model", choices=sorted(MODEL_CATALOG), help="explicit model choice")
     parser.add_argument("--aspect-ratio", help="image aspect ratio")
     parser.add_argument("--resolution", help="image resolution preset")
@@ -742,8 +742,12 @@ def save_local_key_for_workflow(args: argparse.Namespace) -> dict[str, Any]:
 def selected_model(state: dict[str, Any], args: argparse.Namespace) -> str:
     if not args.model:
         raise SkillError("--model is required")
-    if state.get("operation") == "edit" and args.model != "gpt-image-2":
-        raise SkillError("image editing currently supports gpt-image-2 only")
+    model_config = MODEL_CATALOG.get(args.model)
+    if state.get("operation") == "edit" and not (
+        model_config
+        and model_config.get("capabilities", {}).get("supports_editing") is True
+    ):
+        raise SkillError(f"{args.model} does not support image editing")
     catalog = state.get("catalog", {})
     allowed_models = catalog.get("image_models") if isinstance(catalog, dict) else None
     if isinstance(allowed_models, list) and args.model not in allowed_models:
@@ -1156,8 +1160,12 @@ def main() -> int:
         payload = build_payload(generation_args)
         edit_image_path: Path | None = None
         if state.get("operation") == "edit":
-            if state.get("model") != "gpt-image-2":
-                raise SkillError("image editing currently supports gpt-image-2 only")
+            model_config = MODEL_CATALOG.get(state.get("model"))
+            if not (
+                model_config
+                and model_config.get("capabilities", {}).get("supports_editing") is True
+            ):
+                raise SkillError(f"{state.get('model')} does not support image editing")
             image_path = state.get("image_path")
             if not isinstance(image_path, str):
                 raise SkillError("image edit workflow is missing its input image")

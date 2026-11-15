@@ -52,7 +52,7 @@ This skill cannot open a native question UI. Ask required questions in the curre
 
    Accept local PNG, JPEG, or WebP input up to 50 MiB. Send it directly in the edit request; do not copy it into repository or project storage.
 
-2. Read the workflow JSON. When a key is missing, save the image key for this workflow with `--save-local-key --state <state>` and provide it only through the hidden PTY prompt. Then collect the exact model, aspect ratio, and resolution preset in one answer. All image models use `aspect_ratio + resolution`; the gateway converts that shared layout to the upstream protocol. Use only the model-specific options returned by the catalog. Editing is supported only for `gpt-image-2`.
+2. Read the workflow JSON. When a key is missing, save the image key for this workflow with `--save-local-key --state <state>` and provide it only through the hidden PTY prompt. Then collect the exact model, aspect ratio, and resolution preset in one answer. All image models use `aspect_ratio + resolution`; the gateway converts that shared layout to the upstream protocol. Use only the model-specific options returned by the catalog. Editing is available only for models whose verified profile declares `supports_editing: true`; the current GPT Image 2, 2.5, and 2.6 profiles support it.
 
    ```bash
    python3 scripts/generate_image.py --select-configuration --state <state> --model gpt-image-2 --aspect-ratio 1:1 --resolution 1K

@@ -204,30 +204,31 @@ class GenerateImageTest(unittest.TestCase):
             self.assertEqual(output["mime_type"], "image/png")
 
     def test_gpt_image_edit_uploads_a_local_attachment_as_multipart(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            input_path = Path(directory) / "reference.png"
-            input_path.write_bytes(PNG_BYTES)
-            result = self.run_workflow(
-                "replace the background with a night city",
-                "gpt-image-2",
-                "1:1",
-                directory,
-                input_image=str(input_path),
-            )
-            self.assertEqual(result.returncode, 0, result.stderr)
-            request = MockCoderAPIHandler.requests[0]
-            self.assertTrue(request["_content_type"].startswith("multipart/form-data; boundary="))
-            self.assertEqual(request["model"], "gpt-image-2")
-            self.assertEqual(request["aspect_ratio"], "1:1")
-            self.assertEqual(request["resolution"], "1K")
-            self.assertNotIn("size", request)
-            self.assertNotIn("output_format", request)
-            self.assertEqual(request["response_format"], "b64_json")
-            self.assertEqual(request["_image_bytes"], PNG_BYTES)
-            self.assertEqual(request["_image_content_type"], "image/png")
-            self.assertEqual(json.loads(result.stdout)["operation"], "edit")
+        for model in ["gpt-image-2", "gpt-image-2.6-flare", "gpt-image-2.6-sunburst"]:
+            with self.subTest(model=model), tempfile.TemporaryDirectory() as directory:
+                input_path = Path(directory) / "reference.png"
+                input_path.write_bytes(PNG_BYTES)
+                result = self.run_workflow(
+                    "replace the background with a night city",
+                    model,
+                    "1:1",
+                    directory,
+                    input_image=str(input_path),
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                request = MockCoderAPIHandler.requests[-1]
+                self.assertTrue(request["_content_type"].startswith("multipart/form-data; boundary="))
+                self.assertEqual(request["model"], model)
+                self.assertEqual(request["aspect_ratio"], "1:1")
+                self.assertEqual(request["resolution"], "1K")
+                self.assertNotIn("size", request)
+                self.assertNotIn("output_format", request)
+                self.assertEqual(request["response_format"], "b64_json")
+                self.assertEqual(request["_image_bytes"], PNG_BYTES)
+                self.assertEqual(request["_image_content_type"], "image/png")
+                self.assertEqual(json.loads(result.stdout)["operation"], "edit")
 
-    def test_image_edit_rejects_non_image_input_and_non_gpt_model(self) -> None:
+    def test_image_edit_rejects_non_image_input_and_models_without_editing(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             invalid_path = Path(directory) / "not-an-image.txt"
             invalid_path.write_text("not an image", encoding="utf-8")
@@ -247,7 +248,7 @@ class GenerateImageTest(unittest.TestCase):
                 "gemini-3.1-flash-image-preview",
             )
             self.assertEqual(unsupported.returncode, 1)
-            self.assertIn("gpt-image-2 only", unsupported.stderr)
+            self.assertIn("does not support image editing", unsupported.stderr)
             generator.remove_workflow_state(Path(state_path))
 
     def test_gpt_image_2_exposes_unified_layout_options(self) -> None:
