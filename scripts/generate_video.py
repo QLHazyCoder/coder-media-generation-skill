@@ -31,7 +31,6 @@ from generate_image import (
     read_video_group_api_key,
     security_reminder,
     unique_output_path,
-    validate_edit_input,
     write_private_json,
 )
 from media_catalog import load_capabilities, load_public_catalog, video_groups_by_name
@@ -127,9 +126,16 @@ def parse_args() -> argparse.Namespace:
 
 
 def validate_reference(path: str) -> Path:
-    image = validate_edit_input(Path(path))
-    if image.stat().st_size > MAX_REFERENCE_BYTES:
+    image = Path(path).expanduser().resolve()
+    if not image.is_file():
+        raise SkillError("video reference image must be a readable local file")
+    size = image.stat().st_size
+    if size <= 0 or size > MAX_REFERENCE_BYTES:
         raise SkillError("video reference image must be at most 20 MiB")
+    with image.open("rb") as input_file:
+        header = input_file.read(12)
+    if inferred_mime_type(header, "") not in {"image/png", "image/jpeg", "image/webp"}:
+        raise SkillError("video reference image must be a PNG, JPEG, or WebP file")
     return image
 
 

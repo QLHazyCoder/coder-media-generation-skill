@@ -228,14 +228,29 @@ class GenerateImageTest(unittest.TestCase):
                 self.assertEqual(request["_image_content_type"], "image/png")
                 self.assertEqual(json.loads(result.stdout)["operation"], "edit")
 
-    def test_image_edit_rejects_non_image_input_and_models_without_editing(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            invalid_path = Path(directory) / "not-an-image.txt"
-            invalid_path.write_text("not an image", encoding="utf-8")
-            invalid = self.run_skill("--begin", "--prompt", "edit this", "--image", str(invalid_path))
-            self.assertEqual(invalid.returncode, 1)
-            self.assertIn("must be a PNG, JPEG, or WebP", invalid.stderr)
+    def test_image_edit_sends_local_files_as_is(self) -> None:
+        for filename, content, expected_mime in [
+            ("notes.txt", b"not an image", "text/plain"),
+            ("animation.gif", b"GIF89a" + b"\x00" * 8, "image/gif"),
+        ]:
+            with self.subTest(filename=filename), tempfile.TemporaryDirectory() as directory:
+                input_path = Path(directory) / filename
+                input_path.write_bytes(content)
+                result = self.run_workflow(
+                    "use this attachment",
+                    "gpt-image-2",
+                    "1:1",
+                    directory,
+                    input_image=str(input_path),
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                request = MockCoderAPIHandler.requests[-1]
+                self.assertTrue(request["_content_type"].startswith("multipart/form-data; boundary="))
+                self.assertEqual(request["_image_bytes"], content)
+                self.assertEqual(request["_image_content_type"], expected_mime)
 
+    def test_image_edit_rejects_models_without_editing(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
             input_path = Path(directory) / "reference.png"
             input_path.write_bytes(PNG_BYTES)
             begin = self.run_skill("--begin", "--prompt", "edit this", "--image", str(input_path))

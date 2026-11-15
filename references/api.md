@@ -60,7 +60,7 @@ The current audio fallback group is `音频模型`. Its verified models are `Sun
 ## Image Requests
 
 - Generate: `POST /images/generations` with the exact selected model and its catalog-defined layout fields.
-- Edit: `POST /images/edits` multipart. Only `gpt-image-2` accepts editing in this skill. Local PNG/JPEG/WebP input is limited to 50 MiB.
+- Edit: `POST /images/edits` multipart. Editing is gated per model profile (`supports_editing`). Local input files up to 50 MiB are uploaded as-is with a best-effort MIME type; the upstream judges format validity.
 - Image generation and editing are synchronous; this skill does not poll a separate image task URL. The client waits up to 300 seconds per request by default, with a hard maximum of 300 seconds. It requests one `b64_json` image and saves it locally; if the gateway returns `data[0].url` instead, it downloads that exact returned URL with the same timeout.
 - All image profiles use `aspect_ratio` plus `resolution`. The gateway converts the shared layout to `size` for OpenAI-compatible channels and keeps the native fields for Gemini and xAI. The script supplies `quality=auto` only for GPT Image models and does not automatically send the optional `output_format`; some channels reject that field even when the public catalog advertises output formats. xAI profiles currently expose `1K` and `2K`; the gateway's global `4K` option does not imply that every upstream accepts it.
 

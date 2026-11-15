@@ -50,7 +50,7 @@ This skill cannot open a native question UI. Ask required questions in the curre
    python3 scripts/generate_image.py --begin --prompt "<edit instruction>" --image "/absolute/path/reference.png"
    ```
 
-   Accept local PNG, JPEG, or WebP input up to 50 MiB. Send it directly in the edit request; do not copy it into repository or project storage.
+   Accept local files up to 50 MiB and send them as-is in the edit request; the service and upstream judge format validity. Do not copy files into repository or project storage.
 
 2. Read the workflow JSON. When a key is missing, save the image key for this workflow with `--save-local-key --state <state>` and provide it only through the hidden PTY prompt. Then collect the exact model, aspect ratio, and resolution preset in one answer. All image models use `aspect_ratio + resolution`; the gateway converts that shared layout to the upstream protocol. Use only the model-specific options returned by the catalog. Editing is available only for models whose verified profile declares `supports_editing: true`; the current GPT Image 2, 2.5, and 2.6 profiles support it.
 

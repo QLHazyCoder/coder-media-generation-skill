@@ -77,6 +77,7 @@ Video submission remains at-most-once from the client's perspective. Audio submi
 | 6 | Add local reference video/audio upload and explicit generated-MP4 publishing through the media host | complete | Uploads use the selected group key, check model reference limits first, cache URLs in state, stop before billable submissions on failure, and never auto-publish; 54 mock/offline tests pass. |
 | 7 | Add audio catalog, group credentials, TTS/music workflow, and regression coverage | complete | Six verified audio profiles use exact audio-group keys; TTS uses `/audio/speech`, music uses `/chat/completions`, uncertain submissions are retained, and the full suite has 59 tests. |
 | 8 | Verify GPT-Image-2.6 Flare/Sunburst profiles and image editing support | complete | Live catalog includes both models with no unconfigured entries; profile-driven editing now covers both 2.6 models and the multipart regression suite passes. |
+| 9 | Remove self-developed edit input format whitelist | complete | Image edits no longer reject non-PNG/JPEG/WebP files; local files up to 50 MiB upload as-is with a best-effort MIME type. Video reference validation is decoupled and keeps strict PNG/JPEG/WebP checks because the video upload flow requires real image files. The gateway's extension-based Content-Type rewriting is upstream QuantumNous logic and stays untouched. |
 
 ## Phase Self-Check
 
@@ -88,6 +89,7 @@ Video submission remains at-most-once from the client's perspective. Audio submi
 - Live catalog verification on 2026-10-20 returned five groups: four Seedance groups with four models each, and `视频模型` with twelve models. The current image catalog returned eight configured profiles and surfaced two additional image models as unconfigured; they cannot be submitted until capabilities are verified.
 - Live image catalog verification on 2026-11-14 returned 13 configured models, including `gpt-image-2.6-flare` and `gpt-image-2.6-sunburst`; `unconfigured_image_models` was empty. This supersedes the historical image snapshot above without changing the older record.
 - OpenAI's official 2.6 model pages verify image generation and editing for both models. The client now gates edits from each profile's `supports_editing` capability instead of a single hard-coded model name.
+- The image-edit input whitelist was self-developed logic from the initial refactor and is removed; video reference validation is decoupled from it and keeps strict PNG/JPEG/WebP checks for the upload endpoints. The gateway's extension-based MIME detection is upstream original logic and is preserved unchanged.
 - Existing `api_key` remains the image key. The old upload-key config field is not read or emitted. No credential value is included in source or tests.
 - A previous `api_key` environment override remains image-only. Video automation uses an exact JSON group map, preserving group isolation.
 - Existing image-generation request logic and the at-most-once video submit, status polling, content recovery, and MP4 safety rules remain in place.

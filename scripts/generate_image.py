@@ -9,6 +9,7 @@ import binascii
 import datetime as dt
 import getpass
 import json
+import mimetypes
 import os
 import secrets
 import stat
@@ -938,12 +939,16 @@ def validate_edit_input(input_path: Path) -> Path:
     size = resolved_path.stat().st_size
     if size <= 0 or size > MAX_IMAGE_BYTES:
         raise SkillError("--image must be between 1 byte and 50 MiB")
-    with resolved_path.open("rb") as input_file:
-        header = input_file.read(12)
-    mime_type = inferred_mime_type(header, "")
-    if mime_type not in {"image/png", "image/jpeg", "image/webp"}:
-        raise SkillError("--image must be a PNG, JPEG, or WebP file")
     return resolved_path
+
+
+def edit_input_mime_type(image_path: Path, image_bytes: bytes) -> str:
+    mime_type = inferred_mime_type(image_bytes, "")
+    if mime_type == "application/octet-stream":
+        guessed_type, _ = mimetypes.guess_type(image_path.name)
+        if guessed_type:
+            return guessed_type
+    return mime_type
 
 
 def build_edit_multipart(payload: dict[str, Any], image_path: Path) -> tuple[bytes, str]:
@@ -951,9 +956,7 @@ def build_edit_multipart(payload: dict[str, Any], image_path: Path) -> tuple[byt
     image_bytes = image_path.read_bytes()
     if len(image_bytes) > MAX_IMAGE_BYTES:
         raise SkillError("--image exceeds the 50 MiB safety limit")
-    mime_type = inferred_mime_type(image_bytes, "")
-    if mime_type not in {"image/png", "image/jpeg", "image/webp"}:
-        raise SkillError("--image must be a PNG, JPEG, or WebP file")
+    mime_type = edit_input_mime_type(image_path, image_bytes)
     boundary = f"----CoderAPIImageEdit{secrets.token_hex(16)}"
     body = bytearray()
 
@@ -966,7 +969,7 @@ def build_edit_multipart(payload: dict[str, Any], image_path: Path) -> tuple[byt
     for name, value in payload.items():
         append_field(name, str(value))
 
-    extension = MIME_EXTENSIONS[mime_type]
+    extension = image_path.suffix.lower() or ".bin"
     body.extend(f"--{boundary}\r\n".encode("ascii"))
     body.extend(
         f'Content-Disposition: form-data; name="image"; filename="input{extension}"\r\n'.encode("ascii")
