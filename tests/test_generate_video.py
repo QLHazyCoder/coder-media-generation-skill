@@ -583,6 +583,15 @@ class GenerateVideoTest(unittest.TestCase):
         with patch.dict(os.environ, {"CODER_MEDIA_UPLOAD_ORIGIN": "https://upload.example/path"}):
             with self.assertRaises(video.SkillError):
                 video.media_endpoints()
+        for name, value in (
+            ("CODER_MEDIA_UPLOAD_ORIGIN", "https://upload.example:not-a-port"),
+            ("CODER_MEDIA_UPLOAD_ORIGIN", "https://upload.example:65536"),
+            ("CODER_MEDIA_UPLOAD_ORIGIN", "https://upload.example:"),
+            ("CODER_IMAGE_PUBLIC_BASE_URL", "https://public.example:0/image-upload"),
+        ):
+            with self.subTest(name=name, value=value), patch.dict(os.environ, {name: value}):
+                with self.assertRaises(video.SkillError):
+                    video.media_endpoints()
 
     def test_create_poll_and_download_without_repeat_post(self) -> None:
         path = self.ready(resolution="1080p", aspect_ratio="9:16")

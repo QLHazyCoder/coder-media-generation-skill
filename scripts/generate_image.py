@@ -9,7 +9,6 @@ import binascii
 import datetime as dt
 import getpass
 import json
-import mimetypes
 import os
 import secrets
 import stat
@@ -31,7 +30,7 @@ MAX_IMAGE_BYTES = 50 * 1024 * 1024
 CONFIG_ENV_VAR = "CODER_MEDIA_CONFIG_PATH"
 LEGACY_CONFIG_ENV_VAR = "CODER_API_CONFIG_PATH"
 WORKFLOW_STATE_VERSION = 2
-MAX_REQUEST_TIMEOUT_SECONDS = 300
+MAX_REQUEST_TIMEOUT_SECONDS = 1000
 MAX_GENERATION_ATTEMPTS = 3
 RETRY_DELAYS_SECONDS = (1, 2)
 IMAGE_ASPECT_RATIOS = [
@@ -56,10 +55,25 @@ IMAGE_ASPECT_RATIOS = [
     "21:9",
 ]
 IMAGE_RESOLUTIONS = ["1K", "2K", "4K"]
-GPT_IMAGE_ASPECT_RATIOS = [
-    ratio
-    for ratio in IMAGE_ASPECT_RATIOS
-    if ratio not in {"1:4", "4:1", "1:8", "8:1"}
+GPT_IMAGE_ASPECT_RATIOS = list(IMAGE_ASPECT_RATIOS)
+LEGACY_GPT_IMAGE_MODELS = {
+    "gpt-image-2",
+    "gpt-image-2.5",
+    "gpt-image-2.5-flare",
+    "gpt-image-2.5-sunburst",
+}
+LEGACY_GPT_IMAGE_SIZES = [
+    "auto",
+    "1024x1024",
+    "1024x1536",
+    "1536x1024",
+    "1024x1792",
+    "1792x1024",
+    "2048x2048",
+    "2560x1440",
+    "1440x2560",
+    "3840x2160",
+    "2160x3840",
 ]
 GPT_IMAGE_CAPABILITIES = {
     "provider": "openai",
@@ -97,42 +111,6 @@ GEMINI_NATIVE_IMAGE_ASPECT_RATIOS = [
     "21:9",
 ]
 GEMINI_NATIVE_IMAGE_RESOLUTIONS = ["1K", "2K", "4K"]
-XAI_IMAGE_ASPECT_RATIOS = [
-    "auto",
-    "1:1",
-    "16:9",
-    "9:16",
-    "4:3",
-    "3:4",
-    "3:2",
-    "2:3",
-    "2:1",
-    "1:2",
-    "19.5:9",
-    "9:19.5",
-    "20:9",
-    "9:20",
-]
-XAI_IMAGE_RESOLUTIONS = ["1K", "2K"]
-XAI_IMAGE_CAPABILITIES = {
-    "provider": "xai",
-    "size_mode": "aspect_ratio_resolution",
-    "sizes": [],
-    "aspect_ratios": XAI_IMAGE_ASPECT_RATIOS,
-    "resolutions": XAI_IMAGE_RESOLUTIONS,
-    "qualities": [],
-    "output_formats": [],
-    "default_size": "",
-    "default_aspect_ratio": "auto",
-    "default_resolution": "1K",
-    "default_quality": "",
-    "default_output_format": "",
-    "supports_editing": False,
-    "supports_moderation": False,
-    "supports_output_compression": False,
-    "max_images": 4,
-}
-
 MODEL_CATALOG: dict[str, dict[str, Any]] = {
     "gpt-image-2": {
         "label": "GPT Image 2",
@@ -243,47 +221,47 @@ MODEL_CATALOG: dict[str, dict[str, Any]] = {
     "grok-imagine-image-lite": {
         "label": "Grok Imagine Image Lite",
         "parameter": "aspect_ratio_resolution",
-        "options": XAI_IMAGE_ASPECT_RATIOS,
-        "default": "auto",
-        "resolution_options": XAI_IMAGE_RESOLUTIONS,
+        "options": GPT_IMAGE_ASPECT_RATIOS,
+        "default": "1:1",
+        "resolution_options": IMAGE_RESOLUTIONS,
         "default_resolution": "1K",
-        "capabilities": XAI_IMAGE_CAPABILITIES,
+        "capabilities": GPT_IMAGE_CAPABILITIES,
     },
     "grok-imagine-image-2.0": {
         "label": "Grok Imagine Image 2.0",
         "parameter": "aspect_ratio_resolution",
-        "options": XAI_IMAGE_ASPECT_RATIOS,
-        "default": "auto",
-        "resolution_options": XAI_IMAGE_RESOLUTIONS,
+        "options": GPT_IMAGE_ASPECT_RATIOS,
+        "default": "1:1",
+        "resolution_options": IMAGE_RESOLUTIONS,
         "default_resolution": "1K",
-        "capabilities": XAI_IMAGE_CAPABILITIES,
+        "capabilities": GPT_IMAGE_CAPABILITIES,
     },
     "grok-imagine-image": {
         "label": "Grok Imagine Image",
         "parameter": "aspect_ratio_resolution",
-        "options": XAI_IMAGE_ASPECT_RATIOS,
-        "default": "auto",
-        "resolution_options": XAI_IMAGE_RESOLUTIONS,
+        "options": GPT_IMAGE_ASPECT_RATIOS,
+        "default": "1:1",
+        "resolution_options": IMAGE_RESOLUTIONS,
         "default_resolution": "1K",
-        "capabilities": XAI_IMAGE_CAPABILITIES,
+        "capabilities": GPT_IMAGE_CAPABILITIES,
     },
     "grok-imagine-image-quality": {
         "label": "Grok Imagine Image Quality",
         "parameter": "aspect_ratio_resolution",
-        "options": XAI_IMAGE_ASPECT_RATIOS,
-        "default": "auto",
-        "resolution_options": XAI_IMAGE_RESOLUTIONS,
+        "options": GPT_IMAGE_ASPECT_RATIOS,
+        "default": "1:1",
+        "resolution_options": IMAGE_RESOLUTIONS,
         "default_resolution": "1K",
-        "capabilities": XAI_IMAGE_CAPABILITIES,
+        "capabilities": GPT_IMAGE_CAPABILITIES,
     },
     "grok-imagine-agent-mode": {
         "label": "Grok Imagine Agent Mode",
         "parameter": "aspect_ratio_resolution",
-        "options": XAI_IMAGE_ASPECT_RATIOS,
-        "default": "auto",
-        "resolution_options": XAI_IMAGE_RESOLUTIONS,
+        "options": GPT_IMAGE_ASPECT_RATIOS,
+        "default": "1:1",
+        "resolution_options": IMAGE_RESOLUTIONS,
         "default_resolution": "1K",
-        "capabilities": XAI_IMAGE_CAPABILITIES,
+        "capabilities": GPT_IMAGE_CAPABILITIES,
     },
 }
 
@@ -396,6 +374,15 @@ def build_payload(args: argparse.Namespace) -> dict[str, Any]:
         "n": 1,
         "response_format": "b64_json",
     }
+
+    legacy_size = getattr(args, "size", None)
+    if legacy_size is not None:
+        if model not in LEGACY_GPT_IMAGE_MODELS or legacy_size not in LEGACY_GPT_IMAGE_SIZES:
+            raise SkillError(f"legacy image size {legacy_size!r} is not supported for {model}")
+        payload["size"] = legacy_size
+        payload["quality"] = "auto"
+        payload["output_format"] = "png"
+        return payload
 
     aspect_ratio = args.aspect_ratio
     if not aspect_ratio:
@@ -939,15 +926,17 @@ def validate_edit_input(input_path: Path) -> Path:
     size = resolved_path.stat().st_size
     if size <= 0 or size > MAX_IMAGE_BYTES:
         raise SkillError("--image must be between 1 byte and 50 MiB")
+    with resolved_path.open("rb") as input_file:
+        mime_type = inferred_mime_type(input_file.read(12), "")
+    if mime_type not in MIME_EXTENSIONS:
+        raise SkillError("--image must be a PNG, JPEG, or WebP file")
     return resolved_path
 
 
-def edit_input_mime_type(image_path: Path, image_bytes: bytes) -> str:
+def edit_input_mime_type(image_bytes: bytes) -> str:
     mime_type = inferred_mime_type(image_bytes, "")
-    if mime_type == "application/octet-stream":
-        guessed_type, _ = mimetypes.guess_type(image_path.name)
-        if guessed_type:
-            return guessed_type
+    if mime_type not in MIME_EXTENSIONS:
+        raise SkillError("--image must be a PNG, JPEG, or WebP file")
     return mime_type
 
 
@@ -956,7 +945,7 @@ def build_edit_multipart(payload: dict[str, Any], image_path: Path) -> tuple[byt
     image_bytes = image_path.read_bytes()
     if len(image_bytes) > MAX_IMAGE_BYTES:
         raise SkillError("--image exceeds the 50 MiB safety limit")
-    mime_type = edit_input_mime_type(image_path, image_bytes)
+    mime_type = edit_input_mime_type(image_bytes)
     boundary = f"----CoderAPIImageEdit{secrets.token_hex(16)}"
     body = bytearray()
 
@@ -969,7 +958,7 @@ def build_edit_multipart(payload: dict[str, Any], image_path: Path) -> tuple[byt
     for name, value in payload.items():
         append_field(name, str(value))
 
-    extension = image_path.suffix.lower() or ".bin"
+    extension = MIME_EXTENSIONS[mime_type]
     body.extend(f"--{boundary}\r\n".encode("ascii"))
     body.extend(
         f'Content-Disposition: form-data; name="image"; filename="input{extension}"\r\n'.encode("ascii")
@@ -1158,6 +1147,7 @@ def main() -> int:
             model=state.get("model"),
             aspect_ratio=layout.get("aspect_ratio"),
             resolution=layout.get("resolution"),
+            size=layout.get("size"),
             timeout=args.timeout,
         )
         payload = build_payload(generation_args)

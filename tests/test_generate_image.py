@@ -53,6 +53,7 @@ class MockCoderAPIHandler(BaseHTTPRequestHandler):
                 if name == "image":
                     payload["_image_bytes"] = value
                     payload["_image_content_type"] = part.get_content_type()
+                    payload["_image_filename"] = part.get_filename()
                 else:
                     payload[name] = value.decode("utf-8")
         self.__class__.requests.append(payload)
@@ -204,7 +205,16 @@ class GenerateImageTest(unittest.TestCase):
             self.assertEqual(output["mime_type"], "image/png")
 
     def test_gpt_image_edit_uploads_a_local_attachment_as_multipart(self) -> None:
-        for model in ["gpt-image-2", "gpt-image-2.6-flare", "gpt-image-2.6-sunburst"]:
+        for model in [
+            "gpt-image-2",
+            "gpt-image-2.6-flare",
+            "gpt-image-2.6-sunburst",
+            "grok-imagine-image-lite",
+            "grok-imagine-image-2.0",
+            "grok-imagine-image",
+            "grok-imagine-image-quality",
+            "grok-imagine-agent-mode",
+        ]:
             with self.subTest(model=model), tempfile.TemporaryDirectory() as directory:
                 input_path = Path(directory) / "reference.png"
                 input_path.write_bytes(PNG_BYTES)
@@ -228,26 +238,36 @@ class GenerateImageTest(unittest.TestCase):
                 self.assertEqual(request["_image_content_type"], "image/png")
                 self.assertEqual(json.loads(result.stdout)["operation"], "edit")
 
-    def test_image_edit_sends_local_files_as_is(self) -> None:
-        for filename, content, expected_mime in [
-            ("notes.txt", b"not an image", "text/plain"),
-            ("animation.gif", b"GIF89a" + b"\x00" * 8, "image/gif"),
+    def test_image_edit_rejects_unsupported_local_files(self) -> None:
+        for filename, content in [
+            ("notes.txt", b"not an image"),
+            ("animation.gif", b"GIF89a" + b"\x00" * 8),
         ]:
             with self.subTest(filename=filename), tempfile.TemporaryDirectory() as directory:
                 input_path = Path(directory) / filename
                 input_path.write_bytes(content)
-                result = self.run_workflow(
-                    "use this attachment",
-                    "gpt-image-2",
-                    "1:1",
-                    directory,
-                    input_image=str(input_path),
+                result = self.run_skill(
+                    "--begin", "--prompt", "edit this", "--image", str(input_path)
                 )
-                self.assertEqual(result.returncode, 0, result.stderr)
-                request = MockCoderAPIHandler.requests[-1]
-                self.assertTrue(request["_content_type"].startswith("multipart/form-data; boundary="))
-                self.assertEqual(request["_image_bytes"], content)
-                self.assertEqual(request["_image_content_type"], expected_mime)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("PNG, JPEG, or WebP", result.stderr)
+                self.assertEqual(MockCoderAPIHandler.requests, [])
+
+    def test_image_edit_uses_validated_mime_for_safe_multipart_filename(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            input_path = Path(directory) / "reference.\r\nContent-Type:text_plain"
+            input_path.write_bytes(PNG_BYTES)
+            result = self.run_workflow(
+                "replace the background",
+                "gpt-image-2",
+                "1:1",
+                directory,
+                input_image=str(input_path),
+            )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        request = MockCoderAPIHandler.requests[-1]
+        self.assertEqual(request["_image_filename"], "input.png")
+        self.assertEqual(request["_image_content_type"], "image/png")
 
     def test_image_edit_rejects_models_without_editing(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -271,8 +291,7 @@ class GenerateImageTest(unittest.TestCase):
         self.assertEqual(catalog["parameter"], "aspect_ratio_resolution")
         self.assertEqual(catalog["options"], generator.GPT_IMAGE_ASPECT_RATIOS)
         self.assertEqual(catalog["resolution_options"], ["1K", "2K", "4K"])
-        for unsupported in ["1:4", "4:1", "1:8", "8:1"]:
-            self.assertNotIn(unsupported, catalog["options"])
+        self.assertEqual(catalog["options"], generator.IMAGE_ASPECT_RATIOS)
 
         begin = self.run_skill("--begin", "--prompt", "a landscape scene")
         state_path = json.loads(begin.stdout)["state"]
@@ -346,21 +365,20 @@ class GenerateImageTest(unittest.TestCase):
             self.assertEqual(model["options"], generator.GPT_IMAGE_ASPECT_RATIOS)
             self.assertEqual(model["resolution_options"], ["1K", "2K", "4K"])
             self.assertEqual(model["capabilities"], generator.GPT_IMAGE_CAPABILITIES)
+
         for model_name in [
-            "grok-imagine-image-lite",
-            "grok-imagine-image-2.0",
             "grok-imagine-image",
             "grok-imagine-image-quality",
             "grok-imagine-agent-mode",
+            "grok-imagine-image-lite",
+            "grok-imagine-image-2.0",
         ]:
             model = by_model[model_name]
             self.assertEqual(model["parameter"], "aspect_ratio_resolution")
-            self.assertEqual(model["default"], "auto")
-            self.assertEqual(model["resolution_options"], ["1K", "2K"])
-            self.assertEqual(model["capabilities"]["provider"], "xai")
-            self.assertEqual(model["capabilities"]["aspect_ratios"], generator.XAI_IMAGE_ASPECT_RATIOS)
-            self.assertFalse(model["capabilities"]["supports_editing"])
-
+            self.assertEqual(model["options"], generator.GPT_IMAGE_ASPECT_RATIOS)
+            self.assertEqual(model["resolution_options"], ["1K", "2K", "4K"])
+            self.assertEqual(model["capabilities"]["provider"], "openai")
+            self.assertTrue(model["capabilities"]["supports_editing"])
     def test_gpt_image_models_use_unified_layout_and_defaults(self) -> None:
         for model in [
             "gpt-image-2.5",
@@ -420,7 +438,7 @@ class GenerateImageTest(unittest.TestCase):
         self.assertIn("unsupported resolution", unsupported.stderr)
         generator.remove_workflow_state(Path(state_path))
 
-    def test_grok_model_names_and_capabilities_are_preserved(self) -> None:
+    def test_grok_model_names_use_current_openai_compatible_capabilities(self) -> None:
         for model in [
             "grok-imagine-image-lite",
             "grok-imagine-image-2.0",
@@ -432,16 +450,39 @@ class GenerateImageTest(unittest.TestCase):
                 result = self.run_workflow(
                     "a cinematic city skyline",
                     model,
-                    "19.5:9",
+                    "1:8",
                     directory,
-                    resolution="2K",
+                    resolution="4K",
                 )
                 self.assertEqual(result.returncode, 0, result.stderr)
                 payload = MockCoderAPIHandler.requests[-1]
                 self.assertEqual(payload["model"], model)
-                self.assertEqual(payload["aspect_ratio"], "19.5:9")
-                self.assertEqual(payload["resolution"], "2K")
+                self.assertEqual(payload["aspect_ratio"], "1:8")
+                self.assertEqual(payload["resolution"], "4K")
+                self.assertEqual(payload["quality"], "auto")
                 self.assertNotIn("size", payload)
+
+    def test_ready_legacy_size_workflow_still_generates_with_original_payload(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            state_path = Path(directory) / "workflow.json"
+            generator.write_private_json(
+                state_path,
+                {
+                    "version": 2,
+                    "prompt": "a square icon",
+                    "status": "ready",
+                    "model": "gpt-image-2",
+                    "layout": {"size": "1536x1024"},
+                },
+            )
+            result = self.run_skill("--generate", "--state", str(state_path), "--output-dir", directory)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        payload = MockCoderAPIHandler.requests[-1]
+        self.assertEqual(payload["size"], "1536x1024")
+        self.assertEqual(payload["quality"], "auto")
+        self.assertEqual(payload["output_format"], "png")
+        self.assertNotIn("aspect_ratio", payload)
+        self.assertNotIn("resolution", payload)
 
     def test_url_response_is_downloaded(self) -> None:
         MockCoderAPIHandler.response_mode = "url"
@@ -514,14 +555,14 @@ class GenerateImageTest(unittest.TestCase):
         self.assertEqual(len(MockCoderAPIHandler.requests), 4)
         self.assertFalse(Path(state_path).exists())
 
-    def test_timeout_cannot_exceed_300_seconds(self) -> None:
-        allowed = self.run_skill("--begin", "--prompt", "a cat", "--timeout", "300")
+    def test_timeout_cannot_exceed_1000_seconds(self) -> None:
+        allowed = self.run_skill("--begin", "--prompt", "a cat", "--timeout", "1000")
         self.assertEqual(allowed.returncode, 0, allowed.stderr)
         generator.remove_workflow_state(Path(json.loads(allowed.stdout)["state"]))
 
-        result = self.run_skill("--begin", "--prompt", "a cat", "--timeout", "301")
+        result = self.run_skill("--begin", "--prompt", "a cat", "--timeout", "1001")
         self.assertEqual(result.returncode, 1)
-        self.assertIn("between 1 and 300 seconds", result.stderr)
+        self.assertIn("between 1 and 1000 seconds", result.stderr)
 
     def test_configure_stores_chat_key_with_private_permissions_without_network_validation(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

@@ -40,11 +40,13 @@ def _validate_https_url(name: str, value: str, expected_path: str | None = None,
     try:
         parsed = urlsplit(value)
         hostname = parsed.hostname
+        port = parsed.port
     except ValueError as error:
-        raise ValueError(f"{name} must be a valid HTTPS URL") from error
+        raise ValueError(f"{name} must be a valid HTTPS URL with a valid port") from error
     if (
         parsed.scheme.lower() != "https"
         or not parsed.netloc
+        or parsed.netloc.endswith(":")
         or not hostname
         or parsed.username is not None
         or parsed.password is not None
@@ -52,6 +54,8 @@ def _validate_https_url(name: str, value: str, expected_path: str | None = None,
         or parsed.fragment
     ):
         raise ValueError(f"{name} must be an HTTPS URL without user info, query, or fragment")
+    if port == 0:
+        raise ValueError(f"{name} port must be between 1 and 65535")
     if origin_only:
         if parsed.path not in {"", "/"}:
             raise ValueError(f"{name} must be an origin without a path")

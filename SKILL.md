@@ -50,16 +50,16 @@ This skill cannot open a native question UI. Ask required questions in the curre
    python3 scripts/generate_image.py --begin --prompt "<edit instruction>" --image "/absolute/path/reference.png"
    ```
 
-   Accept local files up to 50 MiB and send them as-is in the edit request; the service and upstream judge format validity. Do not copy files into repository or project storage.
+   Accept PNG, JPEG, or WebP files up to 50 MiB. Validate the file signature and send the original bytes without re-encoding. Do not upload other local file types or copy images into repository or project storage.
 
-2. Read the workflow JSON. When a key is missing, save the image key for this workflow with `--save-local-key --state <state>` and provide it only through the hidden PTY prompt. Then collect the exact model, aspect ratio, and resolution preset in one answer. All image models use `aspect_ratio + resolution`; the gateway converts that shared layout to the upstream protocol. Use only the model-specific options returned by the catalog. Editing is available only for models whose verified profile declares `supports_editing: true`; the current GPT Image 2, 2.5, and 2.6 profiles support it.
+2. Read the workflow JSON. When a key is missing, save the image key for this workflow with `--save-local-key --state <state>` and provide it only through the hidden PTY prompt. Then collect the exact model, aspect ratio, and resolution preset in one answer. All image models use `aspect_ratio + resolution`; the gateway converts that shared layout to the upstream protocol. Use only the model-specific options returned by the catalog. Editing is available only for models whose verified profile declares `supports_editing: true`; the current GPT Image 2, 2.5, and 2.6 profiles and all five listed Grok Imagine image aliases support it according to the checked gateway catalog.
 
    ```bash
    python3 scripts/generate_image.py --select-configuration --state <state> --model gpt-image-2 --aspect-ratio 1:1 --resolution 1K
    python3 scripts/generate_image.py --select-configuration --state <state> --model gemini-3.1-flash-image-preview --aspect-ratio 16:9 --resolution 2K
    ```
 
-3. Once the state is `ready`, call `--generate --state <state> --output-dir <directory>`. Image generation is a synchronous `POST /v1/images/generations` request; it has no separate image-task polling endpoint. The client waits up to 300 seconds per request by default, and `--timeout` may not exceed 300 seconds. The response is requested as `b64_json` and saved locally; if the gateway returns an image `url` instead, download that exact returned URL. It retries transient image-generation failures at most three times per user-approved round; after exhausted retries, request confirmation before another round.
+3. Once the state is `ready`, call `--generate --state <state> --output-dir <directory>`. Image generation is a synchronous `POST /v1/images/generations` request; it has no separate image-task polling endpoint. The client waits up to 1000 seconds per request by default, and `--timeout` may not exceed 1000 seconds. New workflows send `aspect_ratio + resolution`; an existing ready workflow saved with the legacy `layout.size` continues sending that exact size. The response is requested as `b64_json` and saved locally; if the gateway returns an image `url` instead, download that exact returned URL. It retries transient image-generation failures at most three times per user-approved round; after exhausted retries, request confirmation before another round.
 
 4. Report the saved file path and exact model. If the result includes `security_reminder`, relay it verbatim.
 
