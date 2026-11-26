@@ -342,6 +342,9 @@ class GenerateImageTest(unittest.TestCase):
                 "doubao-seedream-5.0-pro",
                 "doubao-seedream-5.5",
                 "Midjourney",
+                "nano-banana-2",
+                "nano-banana-pro",
+                "nano-banana-2.1",
                 "gemini-3-pro-image-preview",
                 "gemini-3.1-flash-image-preview",
                 "grok-imagine-image-lite",
@@ -357,6 +360,14 @@ class GenerateImageTest(unittest.TestCase):
             self.assertEqual(model["parameter"], "aspect_ratio_resolution")
             self.assertEqual(model["resolution_options"], ["1K", "2K", "4K"])
             self.assertEqual(model["capabilities"]["aspect_ratios"], generator.GEMINI_NATIVE_IMAGE_ASPECT_RATIOS)
+            self.assertFalse(model["capabilities"]["supports_editing"])
+
+        for model_name in ["nano-banana-2", "nano-banana-pro", "nano-banana-2.1"]:
+            model = by_model[model_name]
+            self.assertEqual(model["parameter"], "aspect_ratio_resolution")
+            self.assertEqual(model["options"], generator.GEMINI_NATIVE_IMAGE_ASPECT_RATIOS)
+            self.assertEqual(model["resolution_options"], ["1K", "2K", "4K"])
+            self.assertEqual(model["capabilities"]["provider"], "gemini")
             self.assertFalse(model["capabilities"]["supports_editing"])
 
         for model_name in [
