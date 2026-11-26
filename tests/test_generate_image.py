@@ -335,6 +335,13 @@ class GenerateImageTest(unittest.TestCase):
                 "gpt-image-2.5-sunburst",
                 "gpt-image-2.6-flare",
                 "gpt-image-2.6-sunburst",
+                "doubao-seedream-4.0",
+                "doubao-seedream-4.5",
+                "doubao-seedream-5.0-flash",
+                "doubao-seedream-5.0-lite",
+                "doubao-seedream-5.0-pro",
+                "doubao-seedream-5.5",
+                "Midjourney",
                 "gemini-3-pro-image-preview",
                 "gemini-3.1-flash-image-preview",
                 "grok-imagine-image-lite",
@@ -379,6 +386,22 @@ class GenerateImageTest(unittest.TestCase):
             self.assertEqual(model["resolution_options"], ["1K", "2K", "4K"])
             self.assertEqual(model["capabilities"]["provider"], "openai")
             self.assertTrue(model["capabilities"]["supports_editing"])
+
+        for model_name in [
+            "doubao-seedream-4.0",
+            "doubao-seedream-4.5",
+            "doubao-seedream-5.0-flash",
+            "doubao-seedream-5.0-lite",
+            "doubao-seedream-5.0-pro",
+            "doubao-seedream-5.5",
+            "Midjourney",
+        ]:
+            model = by_model[model_name]
+            self.assertEqual(model["parameter"], "aspect_ratio_resolution")
+            self.assertEqual(model["options"], generator.GPT_IMAGE_ASPECT_RATIOS)
+            self.assertEqual(model["resolution_options"], ["1K", "2K", "4K"])
+            self.assertEqual(model["capabilities"], generator.GPT_IMAGE_CAPABILITIES)
+
     def test_gpt_image_models_use_unified_layout_and_defaults(self) -> None:
         for model in [
             "gpt-image-2.5",

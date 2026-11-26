@@ -52,7 +52,7 @@ This skill cannot open a native question UI. Ask required questions in the curre
 
    Accept PNG, JPEG, or WebP files up to 50 MiB. Validate the file signature and send the original bytes without re-encoding. Do not upload other local file types or copy images into repository or project storage.
 
-2. Read the workflow JSON. When a key is missing, save the image key for this workflow with `--save-local-key --state <state>` and provide it only through the hidden PTY prompt. Then collect the exact model, aspect ratio, and resolution preset in one answer. All image models use `aspect_ratio + resolution`; the gateway converts that shared layout to the upstream protocol. Use only the model-specific options returned by the catalog. Editing is available only for models whose verified profile declares `supports_editing: true`; the current GPT Image 2, 2.5, and 2.6 profiles and all five listed Grok Imagine image aliases support it according to the checked gateway catalog.
+2. Read the workflow JSON. When a key is missing, save the image key for this workflow with `--save-local-key --state <state>` and provide it only through the hidden PTY prompt. Then collect the exact model, aspect ratio, and resolution preset in one answer. All image models use `aspect_ratio + resolution`; the gateway converts that shared layout to the upstream protocol. Use only the model-specific options returned by the catalog. Editing is available only for models whose verified profile declares `supports_editing: true`; the current GPT Image, Seedream, Midjourney, and Grok Imagine profiles support it according to the checked gateway catalog.
 
    ```bash
    python3 scripts/generate_image.py --select-configuration --state <state> --model gpt-image-2 --aspect-ratio 1:1 --resolution 1K
