@@ -13,12 +13,14 @@ The public pricing page is a client-rendered SPA. Its unauthenticated `/api/pric
 ### Group and Model Discovery
 
 - Fetch the public catalog with a bounded timeout and response size.
+- Cache the sanitized public directory and retrieval time in the user's cache directory; reuse it for 24 hours and refresh stale data automatically.
+- Keep the last cached directory when a refresh fails; use the bundled snapshot only when no valid cache exists or offline mode is explicit.
 - Read the top-level public group directory and select groups by their configured type (`图片`, `视频`, or `音频`).
 - For image groups, require model membership plus the selected group's `group_endpoint_types` and `group_image_capabilities`.
 - Map exact public group names to their models and keep image capabilities scoped to that group.
 - Show newly listed groups immediately, even when they use a previously configured model.
 - Show newly listed models as unconfigured until their group request contract is complete. The verified Wan public alias is included only after its upstream mapping and limits are checked.
-- If the public catalog is unavailable, use the bundled five-group snapshot and clearly mark it as potentially stale.
+- If the public catalog is unavailable, use the last cached directory and clearly mark it as potentially stale; use the bundled snapshot only when no valid cache exists.
 
 ### Credential Routing
 
@@ -57,14 +59,14 @@ Video submission remains at-most-once from the client's perspective. Audio submi
 | `scripts/generate_image.py` | Image group discovery, per-group credential storage, group-scoped capability validation, image generation/edit flow, and layout validation. |
 | `scripts/generate_audio.py` | Exact audio-group discovery, TTS and music request construction, audio output extraction, task recovery, and exclusive local saves. |
 | `scripts/generate_video.py` | Dynamic group selection, exact per-group key use, 13 verified video profiles, references, automatic-duration validation, video task state, polling, recovery, and MP4 download. |
-| `scripts/media_catalog.py` | Bounded public catalog fetch, image/audio/video endpoint filtering, live group mapping, unknown-model quarantine, and offline snapshot fallback. |
+| `scripts/media_catalog.py` | 24-hour public catalog cache, bounded fetch, typed image/audio/video group mapping, capability filtering, and bundled offline snapshot. |
 | `references/model-catalog.json` | Verified model parameter profiles, including `wan3.0-official` mapped to `wan3.0-yuanlian`, and the current five-group offline snapshot; no price values or credentials. |
 | `references/api.md` | Gateway endpoints, credential schema, group mapping, image upload behavior, and task recovery contract. |
 | `references/design-and-verification.md` | This architecture, ownership boundaries, implementation checklist, and audit record. |
 | `tests/test_generate_image.py` | Image compatibility, credential permissions, image behavior, and workflow tests. |
 | `tests/test_generate_audio.py` | Audio group-key isolation, TTS binary output, music response extraction, and missing-key workflow tests. |
 | `tests/test_generate_video.py` | Group-key isolation, model-specific validation, RollDek references, task lifecycle, upload boundaries, and no-duplicate-submit tests. |
-| `tests/test_media_catalog.py` | Live catalog parsing, unknown model handling, malformed group names, and fallback snapshot tests. |
+| `tests/test_media_catalog.py` | Typed group mapping, cache freshness and refresh, malformed group names, and offline fallback tests. |
 | `.gitignore` | Excludes Python caches, local config fragments, workflow state, and generated media. |
 | `README.md` | Repository landing page and skill purpose. |
 
@@ -102,4 +104,4 @@ Video submission remains at-most-once from the client's perspective. Audio submi
 
 ## Final Review
 
-The full Python unit suite passes (69 tests). `compileall`, the model catalog JSON parser, and `git diff --check` pass. The live catalog read returned three image groups with 9/6/13 configured models, five video groups, and six audio models. The credential-pattern scan found only explicit test fixture keys. No paid image, audio, or video request was made as part of verification.
+The group-routing change passed the full Python unit suite (69 tests). After adding the cache, all nine media-catalog tests passed. Python compilation, the model catalog JSON parser, and `git diff --check` pass. A live catalog read returned three image groups with 9/6/13 configured models; the next image, video, and audio reads all came from the same 24-hour cache entry. No paid image, audio, or video request was made as part of verification.

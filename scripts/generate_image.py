@@ -429,6 +429,7 @@ class RetryExhausted(SkillError):
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--list-models", action="store_true", help="print the built-in model catalog")
+    parser.add_argument("--refresh-catalog", action="store_true", help="force a fresh public catalog fetch")
     parser.add_argument("--configure", action="store_true", help="save an image-group API key in the local private config")
     parser.add_argument(
         "--confirm-local-storage",
@@ -853,11 +854,11 @@ def write_private_json(path: Path, payload: dict[str, Any]) -> None:
         temporary_path.unlink(missing_ok=True)
 
 
-def create_workflow_state(prompt: str, input_image: str | None = None) -> Path:
+def create_workflow_state(prompt: str, input_image: str | None = None, force_refresh: bool = False) -> Path:
     if not prompt.strip():
         raise SkillError("--prompt is required with --begin")
     validated_input_image = validate_edit_input(Path(input_image)) if input_image else None
-    catalog = load_public_catalog()
+    catalog = load_public_catalog(force_refresh=force_refresh)
     state_directory = Path(tempfile.mkdtemp(prefix="coder-api-image-"))
     os.chmod(state_directory, 0o700)
     state_path = state_directory / "workflow.json"
@@ -914,6 +915,8 @@ def workflow_result(state_path: Path, state: dict[str, Any]) -> dict[str, Any]:
                 "action": "ask_user_to_choose_image_group",
                 "catalog_source": catalog.get("source", "bundled_snapshot"),
                 "catalog_warning": catalog.get("warning", ""),
+                "catalog_fetched_at": catalog.get("fetched_at"),
+                "catalog_cache_age_seconds": catalog.get("cache_age_seconds"),
                 "groups": [
                     {
                         "group": entry.get("group"),
@@ -951,6 +954,8 @@ def workflow_result(state_path: Path, state: dict[str, Any]) -> dict[str, Any]:
                 "models": models,
                 "catalog_source": catalog.get("source", "bundled_snapshot"),
                 "catalog_warning": catalog.get("warning", ""),
+                "catalog_fetched_at": catalog.get("fetched_at"),
+                "catalog_cache_age_seconds": catalog.get("cache_age_seconds"),
                 "unconfigured_models": entry.get("unconfigured_models", []),
             }
         )
@@ -1391,12 +1396,14 @@ def main() -> int:
             raise SkillError("choose exactly one operation")
         if args.api_key_stdin and not (args.configure or args.save_local_key):
             raise SkillError("--api-key-stdin is accepted only with --configure or --save-local-key")
+        if args.refresh_catalog and not (args.list_models or args.begin):
+            raise SkillError("--refresh-catalog is accepted only with --list-models or --begin")
         if args.image and not args.begin:
             raise SkillError("--image is accepted only when starting a workflow with --begin")
         if args.group and not (args.configure or args.remove_group_key or args.select_group):
             raise SkillError("--group is accepted only with --configure, --remove-group-key, or --select-group")
         if args.list_models:
-            catalog = load_public_catalog()
+            catalog = load_public_catalog(force_refresh=args.refresh_catalog)
             print(json.dumps({
                 "groups": [
                     {
@@ -1409,6 +1416,8 @@ def main() -> int:
                 ],
                 "catalog_source": catalog["source"],
                 "catalog_warning": catalog["warning"],
+                "catalog_fetched_at": catalog.get("fetched_at"),
+                "catalog_cache_age_seconds": catalog.get("cache_age_seconds"),
             }, ensure_ascii=False, indent=2))
             return 0
         config_path = local_config_path()
@@ -1429,7 +1438,7 @@ def main() -> int:
             remove_local_api_key(config_path, scope="image", group=args.group)
             return 0
         if args.begin:
-            state_path = create_workflow_state(args.prompt or "", args.image)
+            state_path = create_workflow_state(args.prompt or "", args.image, args.refresh_catalog)
             print(json.dumps(workflow_result(state_path, read_workflow_state(state_path)), ensure_ascii=False))
             return 0
         if args.save_local_key:

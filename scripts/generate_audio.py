@@ -78,6 +78,7 @@ def parse_args() -> Any:
     operations.add_argument("--attach-task-id", action="store_true")
     operations.add_argument("--poll", action="store_true")
     parser.add_argument("--state", help="audio workflow file returned by --begin")
+    parser.add_argument("--refresh-catalog", action="store_true", help="force a fresh public catalog fetch")
     parser.add_argument("--prompt", help="text to speak or music description")
     parser.add_argument("--group", help="exact public audio group used for the API key")
     parser.add_argument("--model", choices=sorted(AUDIO_MODEL_CONFIG))
@@ -118,7 +119,7 @@ def begin(args: Any) -> tuple[Path, dict[str, Any]]:
     prompt = (args.prompt or "").strip()
     if not prompt:
         raise SkillError("--prompt is required with --begin")
-    catalog = load_public_catalog(set(AUDIO_MODEL_CONFIG))
+    catalog = load_public_catalog(set(AUDIO_MODEL_CONFIG), force_refresh=args.refresh_catalog)
     directory = Path(tempfile.mkdtemp(prefix="coder-api-audio-"))
     directory.chmod(0o700)
     path = directory / "workflow.json"
@@ -143,6 +144,8 @@ def state_result(path: Path, state: dict[str, Any]) -> dict[str, Any]:
             "action": "ask_user_to_choose_audio_group_model_and_settings",
             "catalog_source": catalog.get("source", "bundled_snapshot"),
             "catalog_warning": catalog.get("warning", ""),
+            "catalog_fetched_at": catalog.get("fetched_at"),
+            "catalog_cache_age_seconds": catalog.get("cache_age_seconds"),
             "groups": catalog.get("audio_groups", []),
             "model_profiles": AUDIO_MODEL_CONFIG,
         })
@@ -520,6 +523,8 @@ def main() -> int:
             raise SkillError("--timeout must be 1-1000; --max-wait >= 0; --poll-interval >= 1")
         if args.api_key_stdin and not args.save_local_key:
             raise SkillError("--api-key-stdin is accepted only with --save-local-key")
+        if args.refresh_catalog and not (args.begin or args.list_models):
+            raise SkillError("--refresh-catalog is accepted only with --begin or --list-models")
         if args.task_id and not args.attach_task_id:
             raise SkillError("--task-id is accepted only with --attach-task-id")
         if args.group and not (args.select_configuration or args.remove_group_key):
@@ -530,8 +535,16 @@ def main() -> int:
             path, state = begin(args)
             result = state_result(path, state)
         elif args.list_models:
-            catalog = load_public_catalog(set(AUDIO_MODEL_CONFIG))
-            result = {"media": "audio", "catalog_source": catalog["source"], "catalog_warning": catalog["warning"], "groups": catalog.get("audio_groups", []), "model_profiles": AUDIO_MODEL_CONFIG}
+            catalog = load_public_catalog(set(AUDIO_MODEL_CONFIG), force_refresh=args.refresh_catalog)
+            result = {
+                "media": "audio",
+                "catalog_source": catalog["source"],
+                "catalog_warning": catalog["warning"],
+                "catalog_fetched_at": catalog.get("fetched_at"),
+                "catalog_cache_age_seconds": catalog.get("cache_age_seconds"),
+                "groups": catalog.get("audio_groups", []),
+                "model_profiles": AUDIO_MODEL_CONFIG,
+            }
         elif args.remove_group_key:
             if not args.group:
                 raise SkillError("--remove-group-key requires --group")

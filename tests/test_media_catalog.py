@@ -1,8 +1,15 @@
 from __future__ import annotations
 
+import datetime as dt
+import json
+import os
+import stat
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from urllib.error import URLError
+from unittest.mock import MagicMock, patch
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -11,6 +18,32 @@ import media_catalog
 
 
 class MediaCatalogTest(unittest.TestCase):
+    def image_payload(self, group: str = "image") -> dict:
+        return {
+            "groups": [{"name": group, "type_name": "图片"}],
+            "data": [{
+                "model_name": "gpt-image-2",
+                "enable_groups": [group],
+                "group_endpoint_types": {group: ["image-generation"]},
+                "group_image_capabilities": {
+                    group: {
+                        "provider": "openai",
+                        "size_mode": "aspect_ratio_resolution",
+                        "aspect_ratios": ["1:1"],
+                        "resolutions": ["1K"],
+                    },
+                },
+                "billing_expr": "must not be cached",
+                "model_price": 999,
+            }],
+        }
+
+    def mock_response(self, payload: dict) -> MagicMock:
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.read.return_value = json.dumps(payload).encode("utf-8")
+        return response
+
     def test_live_catalog_maps_groups_without_exposing_price_data(self) -> None:
         payload = {
             "groups": [
@@ -143,6 +176,74 @@ class MediaCatalogTest(unittest.TestCase):
         self.assertEqual(set(groups), {"image"})
         self.assertEqual(groups["image"]["models"], ["scoped-image"])
         self.assertEqual(groups["image"]["image_capabilities"]["scoped-image"]["provider"], "openai")
+
+    def test_first_read_fetches_and_saves_public_catalog_then_fresh_cache_is_reused(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            cache_path = Path(directory) / "cache" / "catalog.json"
+            with patch.dict(os.environ, {media_catalog.CATALOG_CACHE_ENV_VAR: str(cache_path)}, clear=False), \
+                 patch.object(media_catalog.urllib.request, "urlopen", return_value=self.mock_response(self.image_payload())) as fetch:
+                first = media_catalog.load_public_catalog()
+                self.assertEqual(first["source"], "live")
+                self.assertEqual(fetch.call_count, 1)
+                self.assertTrue(cache_path.exists())
+                self.assertEqual(stat.S_IMODE(cache_path.stat().st_mode), 0o600)
+                cached_text = cache_path.read_text(encoding="utf-8")
+                self.assertNotIn("billing_expr", cached_text)
+                self.assertNotIn("model_price", cached_text)
+
+                with patch.object(media_catalog.urllib.request, "urlopen", side_effect=AssertionError("fresh cache should be used")):
+                    second = media_catalog.load_public_catalog()
+                self.assertEqual(second["source"], "cache")
+                self.assertEqual(second["image_groups"][0]["group"], "image")
+
+    def test_expired_cache_is_refetched_and_replaced(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            cache_path = Path(directory) / "catalog.json"
+            with patch.dict(os.environ, {media_catalog.CATALOG_CACHE_ENV_VAR: str(cache_path)}, clear=False), \
+                 patch.object(media_catalog.urllib.request, "urlopen", return_value=self.mock_response(self.image_payload())):
+                media_catalog.load_public_catalog()
+                cached = json.loads(cache_path.read_text(encoding="utf-8"))
+                cached["fetched_at"] = media_catalog._format_timestamp(
+                    media_catalog._utc_now() - dt.timedelta(hours=25)
+                )
+                cache_path.write_text(json.dumps(cached), encoding="utf-8")
+
+                with patch.object(media_catalog.urllib.request, "urlopen", return_value=self.mock_response(self.image_payload("replacement"))) as fetch:
+                    refreshed = media_catalog.load_public_catalog()
+                self.assertEqual(fetch.call_count, 1)
+                self.assertEqual(refreshed["source"], "live")
+                self.assertEqual(refreshed["image_groups"][0]["group"], "replacement")
+                self.assertIn("replacement", cache_path.read_text(encoding="utf-8"))
+
+    def test_refresh_option_bypasses_fresh_cache(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            cache_path = Path(directory) / "catalog.json"
+            with patch.dict(os.environ, {media_catalog.CATALOG_CACHE_ENV_VAR: str(cache_path)}, clear=False), \
+                 patch.object(media_catalog.urllib.request, "urlopen", return_value=self.mock_response(self.image_payload())):
+                media_catalog.load_public_catalog()
+                with patch.object(media_catalog.urllib.request, "urlopen", return_value=self.mock_response(self.image_payload("forced"))) as fetch:
+                    refreshed = media_catalog.load_public_catalog(force_refresh=True)
+                self.assertEqual(fetch.call_count, 1)
+                self.assertEqual(refreshed["source"], "live")
+                self.assertEqual(refreshed["image_groups"][0]["group"], "forced")
+
+    def test_expired_cache_is_used_when_remote_refresh_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            cache_path = Path(directory) / "catalog.json"
+            with patch.dict(os.environ, {media_catalog.CATALOG_CACHE_ENV_VAR: str(cache_path)}, clear=False), \
+                 patch.object(media_catalog.urllib.request, "urlopen", return_value=self.mock_response(self.image_payload())):
+                media_catalog.load_public_catalog()
+                cached = json.loads(cache_path.read_text(encoding="utf-8"))
+                cached["fetched_at"] = media_catalog._format_timestamp(
+                    media_catalog._utc_now() - dt.timedelta(hours=25)
+                )
+                cache_path.write_text(json.dumps(cached), encoding="utf-8")
+
+                with patch.object(media_catalog.urllib.request, "urlopen", side_effect=URLError("offline")):
+                    result = media_catalog.load_public_catalog()
+                self.assertEqual(result["source"], "cache")
+                self.assertIn("may be stale", result["warning"])
+                self.assertEqual(result["image_groups"][0]["group"], "image")
 
 
 if __name__ == "__main__":

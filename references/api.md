@@ -46,6 +46,8 @@ If a user gives a key in chat, pass it through non-terminal stdin to `--api-key-
 
 The live response's top-level `groups[].type_name` determines which public groups are image, video, or audio groups. A model must be enabled in the selected group, and its `group_endpoint_types[group]` and `group_image_capabilities[group]` determine image availability and settings. The Skill does not infer an image group from a model's global endpoint list. Newly published image models and newly created image groups appear without a source change when their group metadata is complete. Models without a complete capability object remain unconfigured and cannot be submitted.
 
+The first catalog read fetches the public response and stores a sanitized copy at `~/.cache/coder-media-generation/public-catalog.json` (or `$XDG_CACHE_HOME/coder-media-generation/public-catalog.json`). Only typed group names, model membership, group endpoint types, and group image capabilities are stored; prices, billing expressions, descriptions, credentials, and unrelated fields are discarded. A cached catalog younger than 24 hours is used without a network request. An older cache triggers an automatic refresh and is replaced after a valid response. If refresh fails, the last cached catalog is returned with a stale warning; the bundled snapshot is used only when there is no usable local cache. `--refresh-catalog` on `--list-models` or `--begin`, or `CODER_MEDIA_REFRESH_CATALOG=1`, forces an early refresh. `CODER_MEDIA_CATALOG_CACHE_PATH` changes the cache file location. `CODER_MEDIA_OFFLINE_CATALOG=1` bypasses the network and uses the bundled snapshot.
+
 The last verified public catalog contained these five video groups:
 
 | Public group | Public video models in that group |

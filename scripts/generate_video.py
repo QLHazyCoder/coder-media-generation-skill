@@ -80,6 +80,7 @@ def parse_args() -> argparse.Namespace:
     operations.add_argument("--poll", action="store_true")
     operations.add_argument("--publish", action="store_true")
     parser.add_argument("--state", help="video workflow file returned by --begin")
+    parser.add_argument("--refresh-catalog", action="store_true", help="force a fresh public catalog fetch")
     parser.add_argument("--prompt", help="video prompt (optional when an image is provided)")
     parser.add_argument("--group", help="exact public model group used to select its dedicated API key")
     references = parser.add_mutually_exclusive_group()
@@ -465,7 +466,7 @@ def begin(args: argparse.Namespace) -> tuple[Path, dict[str, Any]]:
     last_frame = validate_public_media_url(args.last_frame_image_url, "--last-frame-image-url") if args.last_frame_image_url else None
     if last_frame and not first_frame:
         raise SkillError("--last-frame-image-url requires --first-frame-image-url")
-    catalog = load_public_catalog()
+    catalog = load_public_catalog(force_refresh=args.refresh_catalog)
     directory = Path(tempfile.mkdtemp(prefix="coder-api-video-"))
     os.chmod(directory, 0o700)
     path = directory / "workflow.json"
@@ -515,6 +516,8 @@ def state_result(path: Path, state: dict[str, Any]) -> dict[str, Any]:
             "action": "ask_user_to_choose_group_model_and_video_settings",
             "catalog_source": catalog.get("source", "bundled_snapshot"),
             "catalog_warning": catalog.get("warning", ""),
+            "catalog_fetched_at": catalog.get("fetched_at"),
+            "catalog_cache_age_seconds": catalog.get("cache_age_seconds"),
             "groups": catalog.get("video_groups", []),
             "model_profiles": VIDEO_MODEL_CONFIG,
         })
@@ -899,6 +902,8 @@ def main() -> int:
             raise SkillError("--task-id is accepted only with --attach-task-id")
         if args.api_key_stdin and not args.save_local_key:
             raise SkillError("--api-key-stdin is accepted only with --save-local-key")
+        if args.refresh_catalog and not (args.begin or args.list_models):
+            raise SkillError("--refresh-catalog is accepted only with --begin or --list-models")
         if args.publish:
             if not args.file or not args.group:
                 raise SkillError("--publish requires both --file and --group")
@@ -913,11 +918,13 @@ def main() -> int:
                 "media_id": media_id,
             }
         elif args.list_models:
-            catalog = load_public_catalog()
+            catalog = load_public_catalog(force_refresh=args.refresh_catalog)
             result = {
                 "media": "video",
                 "catalog_source": catalog["source"],
                 "catalog_warning": catalog["warning"],
+                "catalog_fetched_at": catalog.get("fetched_at"),
+                "catalog_cache_age_seconds": catalog.get("cache_age_seconds"),
                 "groups": catalog["video_groups"],
                 "model_profiles": VIDEO_MODEL_CONFIG,
             }

@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import json
 import os
+import datetime as dt
+import secrets
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -15,11 +17,156 @@ CATALOG_FILE = Path(__file__).resolve().parents[1] / "references" / "model-catal
 MAX_CATALOG_BYTES = 8 * 1024 * 1024
 CATALOG_TIMEOUT_SECONDS = 10
 CATALOG_USER_AGENT = "CoderMediaGenerationSkill/1.0"
+CATALOG_CACHE_TTL_SECONDS = 24 * 60 * 60
+CATALOG_CACHE_VERSION = 1
+CATALOG_CACHE_ENV_VAR = "CODER_MEDIA_CATALOG_CACHE_PATH"
+CATALOG_REFRESH_ENV_VAR = "CODER_MEDIA_REFRESH_CATALOG"
 MEDIA_GROUP_TYPES = {
     "image": "图片",
     "video": "视频",
     "audio": "音频",
 }
+
+
+def catalog_cache_path() -> Path:
+    configured = os.environ.get(CATALOG_CACHE_ENV_VAR, "").strip()
+    if configured:
+        return Path(configured).expanduser()
+    cache_home = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache"))
+    return cache_home / "coder-media-generation" / "public-catalog.json"
+
+
+def _utc_now() -> dt.datetime:
+    return dt.datetime.now(dt.timezone.utc)
+
+
+def _format_timestamp(value: dt.datetime) -> str:
+    return value.astimezone(dt.timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def _parse_timestamp(value: Any) -> dt.datetime | None:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        parsed = dt.datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=dt.timezone.utc)
+    return parsed.astimezone(dt.timezone.utc)
+
+
+def _sanitize_remote_payload(payload: Any) -> dict[str, Any]:
+    if not isinstance(payload, dict) or not isinstance(payload.get("groups"), list) or not isinstance(payload.get("data"), list):
+        raise ValueError("public model catalog response has an invalid shape")
+
+    groups: list[dict[str, str]] = []
+    for item in payload["groups"]:
+        if not isinstance(item, dict):
+            continue
+        name = _safe_name(item.get("name"))
+        type_name = _safe_name(item.get("type_name"))
+        if name and type_name:
+            groups.append({"name": name, "type_name": type_name})
+
+    data: list[dict[str, Any]] = []
+    for item in payload["data"]:
+        if not isinstance(item, dict):
+            continue
+        model = _safe_name(item.get("model_name"))
+        if not model:
+            continue
+        entry: dict[str, Any] = {"model_name": model}
+        enabled_groups = item.get("enable_groups")
+        if isinstance(enabled_groups, list):
+            entry["enable_groups"] = [
+                group for group in (_safe_name(value) for value in enabled_groups) if group
+            ]
+        endpoint_map = item.get("group_endpoint_types")
+        if isinstance(endpoint_map, dict):
+            clean_endpoints: dict[str, list[str]] = {}
+            for raw_group, raw_endpoints in endpoint_map.items():
+                group = _safe_name(raw_group)
+                if not group or not isinstance(raw_endpoints, list):
+                    continue
+                endpoints = sorted({value for value in raw_endpoints if isinstance(value, str) and value})
+                if endpoints:
+                    clean_endpoints[group] = endpoints
+            entry["group_endpoint_types"] = clean_endpoints
+        capability_map = item.get("group_image_capabilities")
+        if isinstance(capability_map, dict):
+            entry["group_image_capabilities"] = {
+                group: value
+                for raw_group, value in capability_map.items()
+                if (group := _safe_name(raw_group)) and isinstance(value, dict)
+            }
+        data.append(entry)
+    return {"groups": groups, "data": data}
+
+
+def _read_catalog_cache(expected_pricing_url: str) -> tuple[dict[str, Any], dt.datetime] | None:
+    path = catalog_cache_path()
+    try:
+        cached = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(cached, dict) or cached.get("version") != CATALOG_CACHE_VERSION:
+        return None
+    if cached.get("pricing_url") != expected_pricing_url:
+        return None
+    fetched_at = _parse_timestamp(cached.get("fetched_at"))
+    payload = cached.get("payload")
+    if fetched_at is None or not isinstance(payload, dict):
+        return None
+    try:
+        return _sanitize_remote_payload(payload), fetched_at
+    except ValueError:
+        return None
+
+
+def _write_catalog_cache(payload: dict[str, Any], fetched_at: dt.datetime, pricing_url: str) -> None:
+    path = catalog_cache_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary_path = path.with_name(f".{path.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp")
+    cache = {
+        "version": CATALOG_CACHE_VERSION,
+        "pricing_url": pricing_url,
+        "fetched_at": _format_timestamp(fetched_at),
+        "payload": payload,
+    }
+    try:
+        descriptor = os.open(temporary_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(descriptor, "w", encoding="utf-8") as cache_file:
+            json.dump(cache, cache_file, ensure_ascii=False)
+            cache_file.write("\n")
+        os.replace(temporary_path, path)
+        os.chmod(path, 0o600)
+    finally:
+        temporary_path.unlink(missing_ok=True)
+
+
+def _cache_age_seconds(fetched_at: dt.datetime) -> float:
+    return max(0.0, (_utc_now() - fetched_at).total_seconds())
+
+
+def _cache_is_fresh(fetched_at: dt.datetime) -> bool:
+    age = (_utc_now() - fetched_at).total_seconds()
+    return 0 <= age < CATALOG_CACHE_TTL_SECONDS
+
+
+def _catalog_from_payload(
+    payload: dict[str, Any],
+    image_model_names: set[str] | None,
+    source: str,
+    fetched_at: dt.datetime,
+    warning: str = "",
+) -> dict[str, Any]:
+    catalog = catalog_from_payload(payload, image_model_names)
+    catalog["source"] = source
+    catalog["warning"] = warning
+    catalog["fetched_at"] = _format_timestamp(fetched_at)
+    catalog["cache_age_seconds"] = int(_cache_age_seconds(fetched_at))
+    return catalog
 
 
 def load_capabilities() -> dict[str, Any]:
@@ -223,29 +370,63 @@ def catalog_from_payload(payload: Any, image_model_names: set[str] | None = None
     }
 
 
-def load_public_catalog(image_model_names: set[str] | None = None) -> dict[str, Any]:
+def load_public_catalog(image_model_names: set[str] | None = None, force_refresh: bool = False) -> dict[str, Any]:
     capabilities = load_capabilities()
     offline = os.environ.get("CODER_MEDIA_OFFLINE_CATALOG", "").strip().lower() in {"1", "true", "yes"}
     if offline:
-        if image_model_names is None:
-            image_model_names = set(capabilities.get("image_models", []))
         return _fallback_catalog(capabilities, image_model_names, "Offline mode is active; using the bundled group snapshot.")
 
+    force_refresh = force_refresh or os.environ.get(CATALOG_REFRESH_ENV_VAR, "").strip().lower() in {"1", "true", "yes"}
+    pricing_url = capabilities["pricing_url"]
+    cached = _read_catalog_cache(pricing_url)
+    if cached is not None and not force_refresh and _cache_is_fresh(cached[1]):
+        return _catalog_from_payload(cached[0], image_model_names, "cache", cached[1])
+
     request = urllib.request.Request(
-        capabilities["pricing_url"],
+        pricing_url,
         headers={"Accept": "application/json", "User-Agent": CATALOG_USER_AGENT},
     )
     try:
         with urllib.request.urlopen(request, timeout=CATALOG_TIMEOUT_SECONDS) as response:
             body = response.read(MAX_CATALOG_BYTES + 1)
     except (urllib.error.URLError, TimeoutError, OSError):
+        if cached is not None:
+            return _catalog_from_payload(
+                cached[0],
+                image_model_names,
+                "cache",
+                cached[1],
+                "Public catalog unavailable; using the cached catalog, which may be stale.",
+            )
         return _fallback_catalog(capabilities, image_model_names, "Public catalog unavailable; using the bundled group snapshot, which may be stale.")
     if len(body) > MAX_CATALOG_BYTES:
+        if cached is not None:
+            return _catalog_from_payload(
+                cached[0],
+                image_model_names,
+                "cache",
+                cached[1],
+                "Public catalog exceeded the response limit; using the cached catalog, which may be stale.",
+            )
         return _fallback_catalog(capabilities, image_model_names, "Public catalog exceeded the response limit; using the bundled group snapshot, which may be stale.")
     try:
-        payload = json.loads(body)
-        return catalog_from_payload(payload, image_model_names)
+        payload = _sanitize_remote_payload(json.loads(body))
+        fetched_at = _utc_now()
+        catalog = _catalog_from_payload(payload, image_model_names, "live", fetched_at)
+        try:
+            _write_catalog_cache(payload, fetched_at, pricing_url)
+        except OSError:
+            pass
+        return catalog
     except (UnicodeDecodeError, json.JSONDecodeError, ValueError):
+        if cached is not None:
+            return _catalog_from_payload(
+                cached[0],
+                image_model_names,
+                "cache",
+                cached[1],
+                "Public catalog response was invalid; using the cached catalog, which may be stale.",
+            )
         return _fallback_catalog(capabilities, image_model_names, "Public catalog response was invalid; using the bundled group snapshot, which may be stale.")
 
 
