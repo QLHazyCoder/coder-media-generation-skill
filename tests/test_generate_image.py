@@ -337,11 +337,10 @@ class GenerateImageTest(unittest.TestCase):
                 "gpt-image-2.6-sunburst",
                 "doubao-seedream-4.0",
                 "doubao-seedream-4.5",
-                "doubao-seedream-5.0-flash",
                 "doubao-seedream-5.0-lite",
                 "doubao-seedream-5.0-pro",
                 "doubao-seedream-5.5",
-                "Midjourney",
+                "doubao-seedream-5.5-nsfw",
                 "nano-banana-2",
                 "nano-banana-pro",
                 "nano-banana-2.1",
@@ -401,11 +400,10 @@ class GenerateImageTest(unittest.TestCase):
         for model_name in [
             "doubao-seedream-4.0",
             "doubao-seedream-4.5",
-            "doubao-seedream-5.0-flash",
             "doubao-seedream-5.0-lite",
             "doubao-seedream-5.0-pro",
             "doubao-seedream-5.5",
-            "Midjourney",
+            "doubao-seedream-5.5-nsfw",
         ]:
             model = by_model[model_name]
             self.assertEqual(model["parameter"], "aspect_ratio_resolution")

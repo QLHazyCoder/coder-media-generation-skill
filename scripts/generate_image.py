@@ -184,15 +184,6 @@ MODEL_CATALOG: dict[str, dict[str, Any]] = {
         "default_resolution": "1K",
         "capabilities": GPT_IMAGE_CAPABILITIES,
     },
-    "doubao-seedream-5.0-flash": {
-        "label": "Doubao Seedream 5.0 Flash",
-        "parameter": "aspect_ratio_resolution",
-        "options": GPT_IMAGE_ASPECT_RATIOS,
-        "default": "1:1",
-        "resolution_options": IMAGE_RESOLUTIONS,
-        "default_resolution": "1K",
-        "capabilities": GPT_IMAGE_CAPABILITIES,
-    },
     "doubao-seedream-5.0-lite": {
         "label": "Doubao Seedream 5.0 Lite",
         "parameter": "aspect_ratio_resolution",
@@ -220,8 +211,8 @@ MODEL_CATALOG: dict[str, dict[str, Any]] = {
         "default_resolution": "1K",
         "capabilities": GPT_IMAGE_CAPABILITIES,
     },
-    "Midjourney": {
-        "label": "Midjourney",
+    "doubao-seedream-5.5-nsfw": {
+        "label": "Doubao Seedream 5.5 NSFW",
         "parameter": "aspect_ratio_resolution",
         "options": GPT_IMAGE_ASPECT_RATIOS,
         "default": "1:1",
