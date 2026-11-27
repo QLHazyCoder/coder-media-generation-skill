@@ -21,7 +21,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-from media_catalog import load_public_catalog
+from media_catalog import image_groups_by_name, load_public_catalog
 
 
 DEFAULT_BASE_URL = "https://wcf.coderapi.vip/v1"
@@ -29,7 +29,7 @@ DEFAULT_MODEL = "gpt-image-2"
 MAX_IMAGE_BYTES = 50 * 1024 * 1024
 CONFIG_ENV_VAR = "CODER_MEDIA_CONFIG_PATH"
 LEGACY_CONFIG_ENV_VAR = "CODER_API_CONFIG_PATH"
-WORKFLOW_STATE_VERSION = 2
+WORKFLOW_STATE_VERSION = 3
 MAX_REQUEST_TIMEOUT_SECONDS = 1000
 MAX_GENERATION_ATTEMPTS = 3
 RETRY_DELAYS_SECONDS = (1, 2)
@@ -429,17 +429,22 @@ class RetryExhausted(SkillError):
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--list-models", action="store_true", help="print the built-in model catalog")
-    parser.add_argument("--configure", action="store_true", help="save an API key in the local private config")
+    parser.add_argument("--configure", action="store_true", help="save an image-group API key in the local private config")
     parser.add_argument(
         "--confirm-local-storage",
         action="store_true",
         help="required acknowledgement before --configure writes a local key",
     )
-    parser.add_argument("--remove-key", action="store_true", help="delete the locally saved API key")
+    parser.add_argument("--remove-group-key", action="store_true", help="delete the locally saved image-group API key")
     parser.add_argument("--show-config-path", action="store_true", help="print the local private config path")
     parser.add_argument("--begin", action="store_true", help="start an image-generation workflow")
     parser.add_argument("--save-local-key", action="store_true", help="save a key for a workflow after user confirmation")
     parser.add_argument("--api-key-stdin", action="store_true", help="read a supplied API key from non-terminal stdin")
+    parser.add_argument(
+        "--select-group",
+        action="store_true",
+        help="record the exact public image group for a workflow",
+    )
     parser.add_argument(
         "--select-configuration",
         action="store_true",
@@ -452,6 +457,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--state", help="workflow state file returned by --begin")
     parser.add_argument("--prompt", help="image prompt")
     parser.add_argument("--image", help="local input image for an image edit workflow")
+    parser.add_argument("--group", help="exact public image group used for the API key")
     parser.add_argument("--model", help="explicit model choice from the live image catalog")
     parser.add_argument("--size", help="image dimensions or preset for dimension-based models")
     parser.add_argument("--aspect-ratio", help="image aspect ratio")
@@ -498,14 +504,33 @@ def image_config_from_capabilities(model: str, capabilities: Any) -> dict[str, A
     }
 
 
-def model_config_from_catalog(catalog: Any, model: str) -> dict[str, Any] | None:
-    if isinstance(catalog, dict):
-        live_capabilities = catalog.get("image_capabilities", {})
-        if isinstance(live_capabilities, dict) and model in live_capabilities:
-            config = image_config_from_capabilities(model, live_capabilities[model])
-            if config is not None:
-                return config
-    return MODEL_CATALOG.get(model)
+def image_group_model_catalog(catalog: dict[str, Any], group: str) -> list[dict[str, Any]]:
+    entry = image_groups_by_name(catalog).get(group)
+    if entry is None:
+        return []
+    model_names = set(entry.get("models", []))
+    capabilities = entry.get("image_capabilities")
+    if isinstance(capabilities, dict) and capabilities:
+        return model_catalog_for_output(model_names, capabilities)
+    if catalog.get("source") == "bundled_snapshot":
+        return model_catalog_for_output(model_names)
+    return []
+
+
+def model_config_from_catalog(catalog: Any, group: str, model: str) -> dict[str, Any] | None:
+    if not isinstance(catalog, dict) or not group or not model:
+        return None
+    entry = image_groups_by_name(catalog).get(group)
+    if not entry or model not in entry.get("models", []):
+        return None
+    live_capabilities = entry.get("image_capabilities")
+    if isinstance(live_capabilities, dict) and model in live_capabilities:
+        config = image_config_from_capabilities(model, live_capabilities[model])
+        if config is not None:
+            return config
+    if catalog.get("source") == "bundled_snapshot":
+        return MODEL_CATALOG.get(model)
+    return None
 
 
 def model_catalog_for_output(
@@ -617,11 +642,7 @@ def local_config_path() -> Path:
     if configured_path:
         return Path(configured_path).expanduser()
     config_home = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
-    media_path = config_home / "coder-media-generation" / "credentials.json"
-    legacy_path = config_home / "coder-api-image" / "credentials.json"
-    if media_path.exists() or not legacy_path.exists():
-        return media_path
-    return legacy_path
+    return config_home / "coder-media-generation" / "credentials.json"
 
 
 def read_credentials(config_path: Path) -> dict[str, Any]:
@@ -645,7 +666,13 @@ def write_local_api_key(config_path: Path, api_key: str, scope: str = "image", g
         raise SkillError("API key cannot be empty")
     config = read_credentials(config_path)
     if scope == "image":
-        config["api_key"] = api_key
+        if not group or not group.strip():
+            raise SkillError("an image group is required to save its API key")
+        group_keys = config.get("image_group_api_keys", {})
+        if not isinstance(group_keys, dict):
+            raise SkillError("image group credential map is invalid")
+        group_keys[group] = api_key
+        config["image_group_api_keys"] = group_keys
     elif scope == "video":
         if not group or not group.strip():
             raise SkillError("a video group is required to save its API key")
@@ -678,17 +705,28 @@ def write_local_api_key(config_path: Path, api_key: str, scope: str = "image", g
         temporary_path.unlink(missing_ok=True)
 
 
-def read_local_api_key(config_path: Path) -> str:
-    config = read_credentials(config_path)
-    api_key = config.get("api_key", "")
-    if not isinstance(api_key, str):
-        raise SkillError("local API key config is invalid; run --configure")
-    return api_key.strip()
-
-
-def read_image_api_key() -> str:
-    api_key = os.environ.get("CODER_IMAGE_API_KEY", "").strip() or os.environ.get("CODER_API_KEY", "").strip()
-    return api_key or read_local_api_key(local_config_path())
+def read_image_group_api_key(group: str, config_path: Path | None = None) -> str:
+    if not group:
+        raise SkillError("an image group must be selected before looking up its API key")
+    env_map = os.environ.get("CODER_IMAGE_GROUP_API_KEYS_JSON", "").strip()
+    if env_map:
+        try:
+            parsed = json.loads(env_map)
+        except json.JSONDecodeError as error:
+            raise SkillError("CODER_IMAGE_GROUP_API_KEYS_JSON must be a JSON object") from error
+        if not isinstance(parsed, dict):
+            raise SkillError("CODER_IMAGE_GROUP_API_KEYS_JSON must be a JSON object")
+        key = parsed.get(group)
+        if isinstance(key, str) and key.strip():
+            return key.strip()
+    config = read_credentials(config_path or local_config_path())
+    group_keys = config.get("image_group_api_keys", {})
+    if not isinstance(group_keys, dict):
+        raise SkillError("local image group credential map is invalid")
+    key = group_keys.get(group)
+    if isinstance(key, str) and key.strip():
+        return key.strip()
+    raise SkillError(f"no API key is configured for image group {group!r}")
 
 
 def read_video_group_api_key(group: str, config_path: Path | None = None) -> str:
@@ -751,17 +789,24 @@ def configure_api_key(config_path: Path, api_key: str, emit_reminder: bool = Tru
     api_key = api_key.strip()
     write_local_api_key(config_path, api_key, scope=scope, group=group)
     if emit_reminder:
-        print(f"Saved local API key to {config_path}")
+        scope_label = f"{scope} group {group!r}" if group else scope
+        print(f"Saved local {scope_label} API key to {config_path}")
         print(security_reminder())
 
 
 def remove_local_api_key(config_path: Path, scope: str = "image", group: str | None = None) -> None:
     config = read_credentials(config_path)
     if scope == "image":
-        if "api_key" not in config:
-            print(f"No image API key was stored at {config_path}")
-            return
-        config.pop("api_key", None)
+        if not group:
+            raise SkillError("an image group is required to remove its API key")
+        group_keys = config.get("image_group_api_keys", {})
+        if not isinstance(group_keys, dict):
+            raise SkillError("local image group credential map is invalid")
+        group_keys.pop(group, None)
+        if group_keys:
+            config["image_group_api_keys"] = group_keys
+        else:
+            config.pop("image_group_api_keys", None)
     elif scope == "video":
         if not group:
             raise SkillError("a video group is required to remove its API key")
@@ -790,7 +835,8 @@ def remove_local_api_key(config_path: Path, scope: str = "image", group: str | N
         write_private_json(config_path, config)
     else:
         config_path.unlink(missing_ok=True)
-    print(f"Removed {scope} API key from {config_path}")
+    scope_label = f"{scope} group {group!r}" if group else scope
+    print(f"Removed {scope_label} API key from {config_path}")
 
 
 def write_private_json(path: Path, payload: dict[str, Any]) -> None:
@@ -812,14 +858,13 @@ def create_workflow_state(prompt: str, input_image: str | None = None) -> Path:
         raise SkillError("--prompt is required with --begin")
     validated_input_image = validate_edit_input(Path(input_image)) if input_image else None
     catalog = load_public_catalog()
-    key_available = bool(os.environ.get("CODER_IMAGE_API_KEY", "").strip() or os.environ.get("CODER_API_KEY", "").strip() or read_local_api_key(local_config_path()))
     state_directory = Path(tempfile.mkdtemp(prefix="coder-api-image-"))
     os.chmod(state_directory, 0o700)
     state_path = state_directory / "workflow.json"
     state = {
         "version": WORKFLOW_STATE_VERSION,
         "prompt": prompt.strip(),
-        "status": "model_selection" if key_available else "key_storage_decision",
+        "status": "group_selection",
         "local_key_saved": False,
         "operation": "edit" if validated_input_image else "generate",
         "catalog": catalog,
@@ -860,35 +905,64 @@ def require_state_path(args: argparse.Namespace) -> Path:
 def workflow_result(state_path: Path, state: dict[str, Any]) -> dict[str, Any]:
     status = state["status"]
     result: dict[str, Any] = {"state": str(state_path), "status": status, "operation": state.get("operation", "generate")}
-    if status == "key_storage_decision":
+    catalog = state.get("catalog", {})
+    if not isinstance(catalog, dict):
+        catalog = {}
+    if status == "group_selection":
         result.update(
             {
-                "action": "ask_user_to_confirm_local_key_storage",
+                "action": "ask_user_to_choose_image_group",
+                "catalog_source": catalog.get("source", "bundled_snapshot"),
+                "catalog_warning": catalog.get("warning", ""),
+                "groups": [
+                    {
+                        "group": entry.get("group"),
+                        "models": image_group_model_catalog(catalog, entry.get("group", "")),
+                        "unconfigured_models": entry.get("unconfigured_models", []),
+                    }
+                    for entry in catalog.get("image_groups", [])
+                    if isinstance(entry, dict) and isinstance(entry.get("group"), str)
+                ],
+            }
+        )
+    elif status == "key_storage_decision":
+        result.update(
+            {
+                "action": "configure_image_group_key",
+                "group": state.get("group"),
                 "security_reminder": security_reminder(),
             }
         )
     elif status == "model_selection":
-        catalog = state.get("catalog", {})
-        available_models = set(catalog.get("image_models", [])) if isinstance(catalog, dict) else set(MODEL_CATALOG)
-        image_capabilities = catalog.get("image_capabilities", {}) if isinstance(catalog, dict) else None
-        default_model = DEFAULT_MODEL if DEFAULT_MODEL in available_models else None
+        group = state.get("group")
+        if not isinstance(group, str) or not group:
+            raise SkillError("image workflow has no selected group")
+        groups = image_groups_by_name(catalog)
+        entry = groups.get(group)
+        if entry is None:
+            raise SkillError("selected image group is no longer present in the public catalog")
+        models = image_group_model_catalog(catalog, group)
+        default_model = DEFAULT_MODEL if any(item["model"] == DEFAULT_MODEL for item in models) else None
         result.update(
             {
                 "action": "ask_user_to_choose_model_and_layout",
+                "group": group,
                 "default_model": default_model,
-                "models": model_catalog_for_output(available_models, image_capabilities),
+                "models": models,
                 "catalog_source": catalog.get("source", "bundled_snapshot"),
                 "catalog_warning": catalog.get("warning", ""),
-                "unconfigured_models": catalog.get("unconfigured_image_models", []),
+                "unconfigured_models": entry.get("unconfigured_models", []),
             }
         )
     elif status == "layout_selection":
         model = state["model"]
-        config = model_config_from_catalog(state.get("catalog"), model)
+        group = state.get("group")
+        config = model_config_from_catalog(catalog, group, model)
         if config is None:
             raise SkillError(f"{model} is not configured by the live image catalog")
         result.update({
             "action": "ask_user_to_choose_layout",
+            "group": group,
             "model": model,
             "parameter": config["parameter"],
             "options": config["options"],
@@ -903,7 +977,7 @@ def workflow_result(state_path: Path, state: dict[str, Any]) -> dict[str, Any]:
                 }
             )
     elif status == "ready":
-        result.update({"action": "ready_to_generate", "model": state["model"], "layout": state["layout"]})
+        result.update({"action": "ready_to_generate", "group": state["group"], "model": state["model"], "layout": state["layout"]})
     elif status == "retry_exhausted":
         result.update(
             {
@@ -922,8 +996,11 @@ def save_local_key_for_workflow(args: argparse.Namespace) -> dict[str, Any]:
     state = read_workflow_state(state_path)
     if state["status"] != "key_storage_decision":
         raise SkillError("local key storage is not the next workflow step")
+    group = state.get("group")
+    if not isinstance(group, str) or not group:
+        raise SkillError("image workflow has no selected group")
     api_key = read_key_input(args.api_key_stdin)
-    configure_api_key(local_config_path(), api_key, emit_reminder=False)
+    configure_api_key(local_config_path(), api_key, emit_reminder=False, scope="image", group=group)
     state["local_key_saved"] = True
     state["status"] = "model_selection"
     write_private_json(state_path, state)
@@ -933,16 +1010,19 @@ def save_local_key_for_workflow(args: argparse.Namespace) -> dict[str, Any]:
 def selected_model(state: dict[str, Any], args: argparse.Namespace) -> str:
     if not args.model:
         raise SkillError("--model is required")
-    model_config = model_config_from_catalog(state.get("catalog"), args.model)
+    group = state.get("group")
+    if not isinstance(group, str) or not group:
+        raise SkillError("select an image group before selecting a model")
+    model_config = model_config_from_catalog(state.get("catalog"), group, args.model)
     if state.get("operation") == "edit" and not (
         model_config
         and model_config.get("capabilities", {}).get("supports_editing") is True
     ):
         raise SkillError(f"{args.model} does not support image editing")
     catalog = state.get("catalog", {})
-    allowed_models = catalog.get("image_models") if isinstance(catalog, dict) else None
-    if isinstance(allowed_models, list) and args.model not in allowed_models:
-        raise SkillError(f"{args.model} is not currently listed by the public image catalog")
+    group_entry = image_groups_by_name(catalog).get(group) if isinstance(catalog, dict) else None
+    if group_entry is None or args.model not in group_entry.get("models", []):
+        raise SkillError(f"{args.model} is not listed in image group {group!r}")
     return args.model
 
 
@@ -958,7 +1038,7 @@ def read_key_input(from_stdin: bool, prompt: str = "Image group API key (input h
 
 
 def selected_layout(state: dict[str, Any], model: Any, args: argparse.Namespace) -> dict[str, str]:
-    config = model_config_from_catalog(state.get("catalog"), model)
+    config = model_config_from_catalog(state.get("catalog"), state.get("group"), model)
     if config is None:
         raise SkillError("workflow state has an invalid model")
     if config["parameter"] == "dimensions":
@@ -981,6 +1061,33 @@ def select_workflow_configuration(args: argparse.Namespace) -> dict[str, Any]:
     state["model"] = model
     state["layout"] = selected_layout(state, model, args)
     state["status"] = "ready"
+    write_private_json(state_path, state)
+    return workflow_result(state_path, state)
+
+
+def select_workflow_group(args: argparse.Namespace) -> dict[str, Any]:
+    state_path = require_state_path(args)
+    state = read_workflow_state(state_path)
+    if state["status"] != "group_selection":
+        raise SkillError("image group selection is not the next workflow step")
+    if not args.group:
+        raise SkillError("--group is required; choose the exact public image group first")
+    catalog = state.get("catalog", {})
+    groups = image_groups_by_name(catalog) if isinstance(catalog, dict) else {}
+    entry = groups.get(args.group)
+    if entry is None:
+        raise SkillError("unknown image group; reload --list-models and use an exact group name")
+    if not entry.get("models"):
+        raise SkillError("the selected image group has no configured image models")
+    state["group"] = args.group
+    try:
+        read_image_group_api_key(args.group)
+    except SkillError as error:
+        if "no API key is configured" not in str(error):
+            raise
+        state["status"] = "key_storage_decision"
+    else:
+        state["status"] = "model_selection"
     write_private_json(state_path, state)
     return workflow_result(state_path, state)
 
@@ -1017,13 +1124,6 @@ def continue_workflow_retry(args: argparse.Namespace) -> dict[str, Any]:
     state["retry_round"] = int(state.get("retry_round", 0)) + 1
     write_private_json(state_path, state)
     return workflow_result(state_path, state)
-
-
-def read_api_key() -> str:
-    api_key = read_image_api_key()
-    if api_key:
-        return api_key
-    raise SkillError("no image API key found; configure the image credential or set CODER_IMAGE_API_KEY")
 
 
 def api_error_message(body: bytes) -> str:
@@ -1276,10 +1376,11 @@ def main() -> int:
         operations = [
             args.list_models,
             args.configure,
-            args.remove_key,
+            args.remove_group_key,
             args.show_config_path,
             args.begin,
             args.save_local_key,
+            args.select_group,
             args.select_configuration,
             args.select_model,
             args.select_layout,
@@ -1292,16 +1393,22 @@ def main() -> int:
             raise SkillError("--api-key-stdin is accepted only with --configure or --save-local-key")
         if args.image and not args.begin:
             raise SkillError("--image is accepted only when starting a workflow with --begin")
+        if args.group and not (args.configure or args.remove_group_key or args.select_group):
+            raise SkillError("--group is accepted only with --configure, --remove-group-key, or --select-group")
         if args.list_models:
             catalog = load_public_catalog()
-            available_models = set(catalog["image_models"])
-            image_capabilities = catalog.get("image_capabilities", {})
             print(json.dumps({
-                "default_model": DEFAULT_MODEL if DEFAULT_MODEL in available_models else None,
-                "models": model_catalog_for_output(available_models, image_capabilities),
+                "groups": [
+                    {
+                        "group": entry.get("group"),
+                        "models": image_group_model_catalog(catalog, entry.get("group", "")),
+                        "unconfigured_models": entry.get("unconfigured_models", []),
+                    }
+                    for entry in catalog.get("image_groups", [])
+                    if isinstance(entry, dict) and isinstance(entry.get("group"), str)
+                ],
                 "catalog_source": catalog["source"],
                 "catalog_warning": catalog["warning"],
-                "unconfigured_models": catalog["unconfigured_image_models"],
             }, ensure_ascii=False, indent=2))
             return 0
         config_path = local_config_path()
@@ -1311,15 +1418,15 @@ def main() -> int:
         if args.configure:
             if not args.confirm_local_storage:
                 raise SkillError("--configure requires --confirm-local-storage")
-            if args.prompt or args.state:
-                raise SkillError("--configure cannot be combined with --prompt or --state")
-            configure_api_key(config_path, read_key_input(args.api_key_stdin), emit_reminder=False)
+            if args.prompt or args.state or not args.group:
+                raise SkillError("--configure requires --group and cannot be combined with --prompt or --state")
+            configure_api_key(config_path, read_key_input(args.api_key_stdin), emit_reminder=False, scope="image", group=args.group)
             print(json.dumps({"configured": str(config_path), "security_reminder": security_reminder()}, ensure_ascii=False))
             return 0
-        if args.remove_key:
-            if args.prompt or args.state:
-                raise SkillError("--remove-key cannot be combined with --prompt or --state")
-            remove_local_api_key(config_path)
+        if args.remove_group_key:
+            if args.prompt or args.state or not args.group:
+                raise SkillError("--remove-group-key requires --group and cannot be combined with --prompt or --state")
+            remove_local_api_key(config_path, scope="image", group=args.group)
             return 0
         if args.begin:
             state_path = create_workflow_state(args.prompt or "", args.image)
@@ -1327,6 +1434,9 @@ def main() -> int:
             return 0
         if args.save_local_key:
             print(json.dumps(save_local_key_for_workflow(args), ensure_ascii=False))
+            return 0
+        if args.select_group:
+            print(json.dumps(select_workflow_group(args), ensure_ascii=False))
             return 0
         if args.select_configuration:
             print(json.dumps(select_workflow_configuration(args), ensure_ascii=False))
@@ -1358,7 +1468,10 @@ def main() -> int:
             size=layout.get("size"),
             timeout=args.timeout,
         )
-        model_config = model_config_from_catalog(state.get("catalog"), state.get("model", ""))
+        group = state.get("group")
+        if not isinstance(group, str) or not group:
+            raise SkillError("image workflow has no selected group")
+        model_config = model_config_from_catalog(state.get("catalog"), group, state.get("model", ""))
         payload = build_payload(generation_args, model_config)
         edit_image_path: Path | None = None
         if state.get("operation") == "edit":
@@ -1375,7 +1488,7 @@ def main() -> int:
         try:
             output_path, mime_type, revised_prompt = generate_with_retries(
                 payload,
-                read_api_key(),
+                read_image_group_api_key(group),
                 base_url,
                 args.timeout,
                 Path(args.output_dir),
@@ -1394,6 +1507,7 @@ def main() -> int:
 
     result = {
         "file": str(output_path),
+        "group": group,
         "model": payload["model"],
         "mime_type": mime_type,
         "operation": state.get("operation", "generate"),

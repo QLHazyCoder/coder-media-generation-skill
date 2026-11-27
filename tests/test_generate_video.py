@@ -330,13 +330,11 @@ class GenerateVideoTest(unittest.TestCase):
             image = Path(directory) / "input.png"
             image.write_bytes(PNG_BYTES)
             config_path = Path(directory) / "credentials.json"
-            image_skill.write_local_api_key(config_path, "coder-api-key")
             image_skill.write_local_api_key(config_path, "test-video-group-key", scope="video", group="视频模型")
-            self.assertEqual(json.loads(config_path.read_text(encoding="utf-8"))["api_key"], "coder-api-key")
+            image_skill.write_local_api_key(config_path, "coder-api-key", scope="image", group="image")
             self.assertEqual(stat.S_IMODE(config_path.stat().st_mode), 0o600)
-            image_skill.configure_api_key(config_path, "updated-coder-key", emit_reminder=False)
+            image_skill.configure_api_key(config_path, "updated-coder-key", emit_reminder=False, scope="image", group="image")
             self.assertEqual(video.read_video_group_api_key("视频模型", config_path), "test-video-group-key")
-            self.assertEqual(json.loads(config_path.read_text(encoding="utf-8"))["api_key"], "updated-coder-key")
 
             media_id = "m_0" + "1" * 25
             response = MagicMock()

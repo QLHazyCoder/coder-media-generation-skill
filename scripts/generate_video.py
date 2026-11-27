@@ -26,7 +26,6 @@ from generate_image import (
     configure_api_key,
     inferred_mime_type,
     local_config_path,
-    read_api_key,
     read_key_input,
     read_video_group_api_key,
     security_reminder,
@@ -733,7 +732,7 @@ def state_url(state: dict[str, Any]) -> str:
 
 def api_key_for_state(state: dict[str, Any]) -> str:
     if state.get("legacy_image_key"):
-        return read_api_key()
+        raise SkillError("legacy video workflow has no selected group; start a new workflow")
     group = state.get("group")
     if not isinstance(group, str) or not group:
         raise SkillError("video workflow has no selected group; start a new workflow")

@@ -1,14 +1,17 @@
 # Gateway API and Credential Contract
 
-The client calls the user's gateway, not a vendor endpoint. `CODER_API_BASE_URL` selects the API base and defaults to `https://wcf.coderapi.vip/v1`. The public catalog is read without credentials from `https://wcf.coderapi.vip/api/pricing`; only model names, endpoint types, and enabled group names are retained. Price fields are ignored.
+The client calls the user's gateway, not a vendor endpoint. `CODER_API_BASE_URL` selects the API base and defaults to `https://wcf.coderapi.vip/v1`. The public catalog is read without credentials from `https://wcf.coderapi.vip/api/pricing`; only typed group names, model membership, group endpoint types, and group image capabilities are retained. Price fields are ignored.
 
 ## Credential Map
 
-The local config is outside the repository, normally `~/.config/coder-media-generation/credentials.json`. If the previous `~/.config/coder-api-image/credentials.json` exists, the skill keeps using it so the saved image credential remains available. The config file is mode `0600`, its directory mode `0700`.
+The local config is outside the repository, normally `~/.config/coder-media-generation/credentials.json`. The config file is mode `0600`, its directory mode `0700`.
 
 ```json
 {
-  "api_key": "<image-generation-key>",
+  "image_group_api_keys": {
+    "image": "<key-for-this-exact-image-group>",
+    "图片模型-原生4K": "<key-for-this-exact-image-group>"
+  },
   "audio_group_api_keys": {
     "音频模型": "<key-for-this-exact-group>"
   },
@@ -19,9 +22,9 @@ The local config is outside the repository, normally `~/.config/coder-media-gene
 }
 ```
 
-The image key is independent. Every exact public video group has a separate entry in `video_group_api_keys`. A missing group entry never falls back to `api_key` or another group's value. An existing legacy `new_api_image_upload_key` field is not read or used by this skill; the selected video-group key also authenticates the fixed image-upload and media-upload requests, which only verify that the caller is a gateway user.
+Every exact public image group has a separate entry in `image_group_api_keys`. A missing image group entry never falls back to another image group, a video group, or a global key. Every exact public video group has a separate entry in `video_group_api_keys`; the selected video-group key also authenticates the fixed image-upload and media-upload requests, which only verify that the caller is a gateway user.
 
-Every exact public audio group has a separate entry in `audio_group_api_keys`. A missing audio group entry never falls back to the image key or a video-group key. `CODER_AUDIO_GROUP_API_KEYS_JSON` provides the same exact-name mapping for automation.
+Every exact public audio group has a separate entry in `audio_group_api_keys`. A missing audio group entry never falls back to an image-group key or a video-group key. `CODER_AUDIO_GROUP_API_KEYS_JSON` provides the same exact-name mapping for automation.
 
 Local reference uploads use the direct upload origin and return public URLs from the public media host:
 
@@ -35,13 +38,13 @@ The upload origin is configurable with `CODER_MEDIA_UPLOAD_ORIGIN`. Image upload
 
 Uploaded reference URLs are cached in the workflow state by file path, size, and mtime so an interrupted submission does not upload the same file twice. A failed upload stops before the billable video POST. `--publish --file <mp4> --group <exact group>` publishes an already downloaded local video through the same endpoint and returns its public URL; it is always explicit and never retries a task.
 
-Environment overrides are scoped: `CODER_IMAGE_API_KEY` (or legacy `CODER_API_KEY`) is image-only. `CODER_AUDIO_GROUP_API_KEYS_JSON` and `CODER_VIDEO_GROUP_API_KEYS_JSON` provide exact JSON maps of audio or video group names to keys. Never store a key in a workflow state, argument, source file, log, or repository.
+Environment overrides are scoped: `CODER_IMAGE_GROUP_API_KEYS_JSON`, `CODER_AUDIO_GROUP_API_KEYS_JSON`, and `CODER_VIDEO_GROUP_API_KEYS_JSON` provide exact JSON maps of group names to keys. Never store a key in a workflow state, argument, source file, log, or repository.
 
 If a user gives a key in chat, pass it through non-terminal stdin to `--api-key-stdin`; never include it as a command argument. A video key save operation is associated with the already selected group and updates only that entry.
 
 ## Catalog and Group Membership
 
-The live response's `supported_endpoint_types`, `enable_groups`, and `image_capabilities` determine current image availability. Image requests use the complete live capability object returned by New API; `model-catalog.json` supplies the offline fallback and the video/audio verified profiles. Newly published image models appear without a source change when their public capability object is complete. Models without a complete capability object remain unconfigured and cannot be submitted.
+The live response's top-level `groups[].type_name` determines which public groups are image, video, or audio groups. A model must be enabled in the selected group, and its `group_endpoint_types[group]` and `group_image_capabilities[group]` determine image availability and settings. The Skill does not infer an image group from a model's global endpoint list. Newly published image models and newly created image groups appear without a source change when their group metadata is complete. Models without a complete capability object remain unconfigured and cannot be submitted.
 
 The last verified public catalog contained these five video groups:
 
@@ -59,16 +62,17 @@ The current audio fallback group is `音频模型`. Its verified models are `Sun
 
 ## Image Requests
 
+- Choose an exact public image group first. The corresponding `image_group_api_keys` entry is used for both generation and editing; there is no global image credential.
 - Generate: `POST /images/generations` with the exact selected model and its catalog-defined layout fields.
 - Edit: `POST /images/edits` multipart. Editing is gated per model profile (`supports_editing`). Local PNG/JPEG/WebP files are signature-checked and uploaded byte-for-byte up to 50 MiB; the filename suffix is selected from the validated MIME type.
 - Image generation and editing are synchronous; this skill does not poll a separate image task URL. The client waits up to 1000 seconds per request by default, with a hard maximum of 1000 seconds. It requests one `b64_json` image and saves it locally; if the gateway returns `data[0].url` instead, it downloads that exact returned URL with the same timeout.
-- New image workflows use `aspect_ratio` plus `resolution`. The gateway converts the shared layout to `size` for OpenAI-compatible profiles and keeps native fields for profiles that declare them. Ready workflows written by older versions with a `layout.size` keep sending that exact size. The script supplies `quality=auto` only for profiles that declare quality support and does not automatically send the optional `output_format`; some channels reject that field even when the public catalog advertises output formats. The current public catalog marks the GPT Image, Seedream, and Grok Imagine image profiles as OpenAI-compatible and advertises 1K/2K/4K, quality, and editing support; recheck this live metadata before relying on it as a current contract.
+- New image workflows use `aspect_ratio` plus `resolution` from the selected group's live capability object. The gateway converts the shared layout to `size` for OpenAI-compatible profiles and keeps native fields for profiles that declare them. The script supplies `quality=auto` only for profiles that declare quality support and does not automatically send the optional `output_format`; some channels reject that field even when the public catalog advertises output formats.
 
 ## Audio Requests
 
 - TTS: `POST /audio/speech` with `model`, `input`, `voice`, `response_format`, `speed`, and optional `instructions`. The response is saved as a local audio file after format and size checks.
 - Music: `POST /chat/completions` with the selected music model and one user message containing the music description. The client accepts returned audio data or a public audio URL and saves it locally.
-- The exact group key is used for creation and any same-task query. Audio requests never use the image key or a video-group key.
+- The exact group key is used for creation and any same-task query. Audio requests never use an image-group key or a video-group key.
 - TTS voice names are model and service dependent. `gemini-3.1-flash-tts` exposes the verified common voice list in `model-catalog.json`; `speech-2.8` requires an explicitly supplied service-supported voice.
 - Supported output formats and defaults are in `model-catalog.json`. The client does not infer a voice, format, or music setting from the model name.
 

@@ -22,6 +22,7 @@ SCRIPT = ROOT / "scripts" / "generate_image.py"
 PNG_BYTES = b"\x89PNG\r\n\x1a\nmock-image"
 sys.path.insert(0, str(ROOT / "scripts"))
 import generate_image as generator
+import media_catalog
 
 
 class MockCoderAPIHandler(BaseHTTPRequestHandler):
@@ -125,9 +126,9 @@ class GenerateImageTest(unittest.TestCase):
         env["CODER_API_CONFIG_PATH"] = str(config_path or self.default_config_path)
         env["CODER_MEDIA_OFFLINE_CATALOG"] = "1"
         if with_key:
-            env["CODER_API_KEY"] = "test-key"
+            env["CODER_IMAGE_GROUP_API_KEYS_JSON"] = json.dumps({"image": "test-key", "图片模型-原生4K": "test-key", "图片模型-doubao-seedream": "test-key"}, ensure_ascii=False)
         else:
-            env.pop("CODER_API_KEY", None)
+            env.pop("CODER_IMAGE_GROUP_API_KEYS_JSON", None)
         return subprocess.run(
             [sys.executable, str(SCRIPT), *args],
             cwd=ROOT,
@@ -145,6 +146,7 @@ class GenerateImageTest(unittest.TestCase):
         layout_option: str,
         resolution: str | None = None,
         input_image: str | None = None,
+        group: str | None = None,
     ) -> str:
         begin_args = ["--begin", "--prompt", prompt]
         if input_image:
@@ -152,6 +154,16 @@ class GenerateImageTest(unittest.TestCase):
         begin = self.run_skill(*begin_args)
         self.assertEqual(begin.returncode, 0, begin.stderr)
         state_path = json.loads(begin.stdout)["state"]
+
+        if group is None:
+            if model.startswith(("gemini-", "nano-banana-")) or model in {"grok-imagine-image", "grok-imagine-image-2.0", "grok-imagine-image-quality"}:
+                group = "图片模型-原生4K"
+            elif model.startswith("doubao-seedream-"):
+                group = "图片模型-doubao-seedream"
+            else:
+                group = "image"
+        selected = self.run_skill("--select-group", "--state", state_path, "--group", group)
+        self.assertEqual(selected.returncode, 0, selected.stderr)
 
         configuration_command = [
             "--select-configuration",
@@ -178,8 +190,9 @@ class GenerateImageTest(unittest.TestCase):
         output: str | None = None,
         resolution: str | None = None,
         input_image: str | None = None,
+        group: str | None = None,
     ) -> subprocess.CompletedProcess[str]:
-        state_path = self.prepare_ready_workflow(prompt, model, layout_option, resolution, input_image)
+        state_path = self.prepare_ready_workflow(prompt, model, layout_option, resolution, input_image, group)
         command = ["--generate", "--state", state_path, "--output-dir", output_dir]
         if output:
             command.extend(["--output", output])
@@ -275,6 +288,8 @@ class GenerateImageTest(unittest.TestCase):
             input_path.write_bytes(PNG_BYTES)
             begin = self.run_skill("--begin", "--prompt", "edit this", "--image", str(input_path))
             state_path = json.loads(begin.stdout)["state"]
+            selected = self.run_skill("--select-group", "--state", state_path, "--group", "图片模型-原生4K")
+            self.assertEqual(selected.returncode, 0, selected.stderr)
             unsupported = self.run_skill(
                 "--select-model",
                 "--state",
@@ -295,6 +310,8 @@ class GenerateImageTest(unittest.TestCase):
 
         begin = self.run_skill("--begin", "--prompt", "a landscape scene")
         state_path = json.loads(begin.stdout)["state"]
+        selected = self.run_skill("--select-group", "--state", state_path, "--group", "image")
+        self.assertEqual(selected.returncode, 0, selected.stderr)
         layout = self.run_skill("--select-model", "--state", state_path, "--model", "gpt-image-2")
         self.assertEqual(layout.returncode, 0, layout.stderr)
         self.assertEqual(json.loads(layout.stdout)["resolution_options"], ["1K", "2K", "4K"])
@@ -304,8 +321,13 @@ class GenerateImageTest(unittest.TestCase):
         begin = self.run_skill("--begin", "--prompt", "a wide mountain scene")
         self.assertEqual(begin.returncode, 0, begin.stderr)
         workflow = json.loads(begin.stdout)
+        self.assertEqual(workflow["status"], "group_selection")
+        self.assertEqual(workflow["action"], "ask_user_to_choose_image_group")
+
+        selected = self.run_skill("--select-group", "--state", workflow["state"], "--group", "image")
+        self.assertEqual(selected.returncode, 0, selected.stderr)
+        workflow = json.loads(selected.stdout)
         self.assertEqual(workflow["status"], "model_selection")
-        self.assertEqual(workflow["action"], "ask_user_to_choose_model_and_layout")
 
         configured = self.run_skill(
             "--select-configuration",
@@ -491,6 +513,8 @@ class GenerateImageTest(unittest.TestCase):
     def test_gemini_rejects_unsupported_resolution(self) -> None:
         begin = self.run_skill("--begin", "--prompt", "a mountain lake")
         state_path = json.loads(begin.stdout)["state"]
+        selected = self.run_skill("--select-group", "--state", state_path, "--group", "图片模型-原生4K")
+        self.assertEqual(selected.returncode, 0, selected.stderr)
         select_model = self.run_skill(
             "--select-model",
             "--state",
@@ -542,11 +566,17 @@ class GenerateImageTest(unittest.TestCase):
             generator.write_private_json(
                 state_path,
                 {
-                    "version": 2,
+                    "version": generator.WORKFLOW_STATE_VERSION,
                     "prompt": "a square icon",
                     "status": "ready",
+                    "group": "image",
                     "model": "gpt-image-2",
                     "layout": {"size": "1536x1024"},
+                    "catalog": media_catalog._fallback_catalog(
+                        media_catalog.load_capabilities(),
+                        set(media_catalog.load_capabilities()["image_models"]),
+                        "test",
+                    ),
                 },
             )
             result = self.run_skill("--generate", "--state", str(state_path), "--output-dir", directory)
@@ -578,7 +608,12 @@ class GenerateImageTest(unittest.TestCase):
         result = self.run_skill("--begin", "--prompt", "a cat", with_key=False)
         self.assertEqual(result.returncode, 0, result.stderr)
         workflow = json.loads(result.stdout)
+        self.assertEqual(workflow["status"], "group_selection")
+        selected = self.run_skill("--select-group", "--state", workflow["state"], "--group", "image", with_key=False)
+        self.assertEqual(selected.returncode, 0, selected.stderr)
+        workflow = json.loads(selected.stdout)
         self.assertEqual(workflow["status"], "key_storage_decision")
+        self.assertEqual(workflow["group"], "image")
         self.assertIn("security_reminder", workflow)
         generate = self.run_skill("--generate", "--state", workflow["state"], with_key=False)
         self.assertEqual(generate.returncode, 1)
@@ -642,13 +677,12 @@ class GenerateImageTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             config_path = Path(directory) / "private" / "credentials.json"
             config_path.parent.mkdir()
-            generator.write_private_json(config_path, {"new_api_image_upload_key": "sk-image-key"})
-            generator.configure_api_key(config_path, "configured-test-key", emit_reminder=False)
-            self.assertEqual(generator.read_local_api_key(config_path), "configured-test-key")
+            generator.configure_api_key(config_path, "configured-test-key", emit_reminder=False, scope="image", group="image")
+            self.assertEqual(generator.read_image_group_api_key("image", config_path), "configured-test-key")
             self.assertEqual(stat.S_IMODE(config_path.stat().st_mode), 0o600)
-            self.assertEqual(json.loads(config_path.read_text(encoding="utf-8"))["new_api_image_upload_key"], "sk-image-key")
-            generator.remove_local_api_key(config_path)
-            self.assertEqual(json.loads(config_path.read_text(encoding="utf-8")), {"new_api_image_upload_key": "sk-image-key"})
+            self.assertEqual(json.loads(config_path.read_text(encoding="utf-8"))["image_group_api_keys"]["image"], "configured-test-key")
+            generator.remove_local_api_key(config_path, scope="image", group="image")
+            self.assertFalse(config_path.exists())
 
     def test_workflow_saves_chat_key_without_interactive_prompt(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -656,6 +690,14 @@ class GenerateImageTest(unittest.TestCase):
             begin = self.run_skill("--begin", "--prompt", "a cat", with_key=False, config_path=config_path)
             self.assertEqual(begin.returncode, 0, begin.stderr)
             workflow = json.loads(begin.stdout)
+            self.assertEqual(workflow["status"], "group_selection")
+
+            selected = self.run_skill(
+                "--select-group", "--state", workflow["state"], "--group", "image",
+                with_key=False, config_path=config_path,
+            )
+            self.assertEqual(selected.returncode, 0, selected.stderr)
+            workflow = json.loads(selected.stdout)
             self.assertEqual(workflow["status"], "key_storage_decision")
 
             saved = self.run_skill(
@@ -669,26 +711,38 @@ class GenerateImageTest(unittest.TestCase):
             )
             self.assertEqual(saved.returncode, 0, saved.stderr)
             self.assertEqual(json.loads(saved.stdout)["status"], "model_selection")
-            self.assertEqual(generator.read_local_api_key(config_path), "chat-provided-key")
+            self.assertEqual(generator.read_image_group_api_key("image", config_path), "chat-provided-key")
             self.assertEqual(stat.S_IMODE(config_path.stat().st_mode), 0o600)
             generator.remove_workflow_state(Path(workflow["state"]))
 
     def test_environment_key_takes_precedence_over_local_config(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             config_path = Path(directory) / "credentials.json"
-            generator.write_local_api_key(config_path, "saved-key")
+            generator.write_local_api_key(config_path, "saved-key", scope="image", group="image")
             with patch.dict(
                 os.environ,
-                {"CODER_API_KEY": "environment-key", "CODER_API_CONFIG_PATH": str(config_path)},
+                {"CODER_IMAGE_GROUP_API_KEYS_JSON": '{"image":"environment-key"}', "CODER_API_CONFIG_PATH": str(config_path)},
                 clear=False,
             ):
-                self.assertEqual(generator.read_api_key(), "environment-key")
+                self.assertEqual(generator.read_image_group_api_key("image", config_path), "environment-key")
+
+    def test_image_credentials_are_isolated_by_exact_group(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            config_path = Path(directory) / "credentials.json"
+            generator.write_local_api_key(config_path, "image-key", scope="image", group="image")
+            generator.write_local_api_key(config_path, "seedream-key", scope="image", group="图片模型-doubao-seedream")
+            self.assertEqual(generator.read_image_group_api_key("image", config_path), "image-key")
+            self.assertEqual(generator.read_image_group_api_key("图片模型-doubao-seedream", config_path), "seedream-key")
+            with self.assertRaisesRegex(generator.SkillError, "no API key is configured for image group"):
+                generator.read_image_group_api_key("图片模型-原生4K", config_path)
+            generator.remove_local_api_key(config_path, scope="image", group="image")
+            self.assertEqual(generator.read_image_group_api_key("图片模型-doubao-seedream", config_path), "seedream-key")
 
     def test_skill_requires_key_save_offer_and_model_choice(self) -> None:
         instructions = (ROOT / "SKILL.md").read_text(encoding="utf-8")
         self.assertIn("save it without placing it in command arguments", instructions)
         self.assertIn("Each exact public video group has its own video credential", instructions)
-        self.assertIn("Never fall back to the image key", instructions)
+        self.assertIn("Never fall back to an image-group key", instructions)
         self.assertIn("wait for the user to select or edit one", instructions)
         self.assertIn("--select-configuration", instructions)
 
@@ -703,9 +757,15 @@ class GenerateImageTest(unittest.TestCase):
                     "version": generator.WORKFLOW_STATE_VERSION,
                     "prompt": "a square icon",
                     "status": "ready",
+                    "group": "image",
                     "model": "gpt-image-2",
                     "layout": {"aspect_ratio": "1:1", "resolution": "1K"},
                     "local_key_saved": True,
+                    "catalog": media_catalog._fallback_catalog(
+                        media_catalog.load_capabilities(),
+                        set(media_catalog.load_capabilities()["image_models"]),
+                        "test",
+                    ),
                 },
             )
             with tempfile.TemporaryDirectory() as directory:
