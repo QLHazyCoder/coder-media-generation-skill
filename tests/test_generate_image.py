@@ -324,7 +324,7 @@ class GenerateImageTest(unittest.TestCase):
         self.assertEqual(ready["layout"], {"aspect_ratio": "3:2", "resolution": "2K"})
         generator.remove_workflow_state(Path(workflow["state"]))
 
-    def test_current_model_catalog_hardcodes_runtime_capabilities(self) -> None:
+    def test_bundled_model_catalog_preserves_verified_fallback_capabilities(self) -> None:
         catalog = generator.model_catalog_for_output()
         self.assertEqual(
             [item["model"] for item in catalog],
@@ -412,6 +412,48 @@ class GenerateImageTest(unittest.TestCase):
             self.assertEqual(model["options"], generator.GPT_IMAGE_ASPECT_RATIOS)
             self.assertEqual(model["resolution_options"], ["1K", "2K", "4K"])
             self.assertEqual(model["capabilities"], generator.GPT_IMAGE_CAPABILITIES)
+
+    def test_live_capabilities_build_runtime_profile_without_model_mapping(self) -> None:
+        capabilities = {
+            "provider": "gemini",
+            "size_mode": "aspect_ratio_resolution",
+            "aspect_ratios": ["1:1", "16:9"],
+            "resolutions": ["1K", "2K"],
+            "default_aspect_ratio": "1:1",
+            "default_resolution": "1K",
+            "supports_editing": False,
+            "max_images": 4,
+        }
+        catalog = generator.model_catalog_for_output({"new-image-model"}, {"new-image-model": capabilities})
+        self.assertEqual(len(catalog), 1)
+        self.assertEqual(catalog[0]["model"], "new-image-model")
+        self.assertEqual(catalog[0]["options"], ["1:1", "16:9"])
+        self.assertEqual(catalog[0]["capabilities"], capabilities)
+
+    def test_live_dimension_capabilities_build_size_payload(self) -> None:
+        capabilities = {
+            "provider": "openai",
+            "size_mode": "dimensions",
+            "sizes": ["1024x1024", "1536x1024"],
+            "qualities": ["standard"],
+            "default_size": "1024x1024",
+            "default_quality": "standard",
+        }
+        config = generator.image_config_from_capabilities("future-dimensions", capabilities)
+        self.assertIsNotNone(config)
+        payload = generator.build_payload(
+            generator.argparse.Namespace(
+                prompt="a test image",
+                model="future-dimensions",
+                size="1536x1024",
+                aspect_ratio=None,
+                resolution=None,
+                timeout=60,
+            ),
+            config,
+        )
+        self.assertEqual(payload["size"], "1536x1024")
+        self.assertEqual(payload["quality"], "standard")
 
     def test_gpt_image_models_use_unified_layout_and_defaults(self) -> None:
         for model in [

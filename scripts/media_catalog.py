@@ -59,13 +59,14 @@ def _fallback_catalog(capabilities: dict[str, Any], image_model_names: set[str],
         "source": "bundled_snapshot",
         "warning": warning,
         "image_models": sorted(image_model_names.intersection(capabilities.get("image_models", []))),
+        "image_capabilities": {},
         "unconfigured_image_models": [],
         "video_groups": video_groups,
         "audio_groups": audio_groups,
     }
 
 
-def catalog_from_payload(payload: Any, image_model_names: set[str]) -> dict[str, Any]:
+def catalog_from_payload(payload: Any, image_model_names: set[str] | None = None) -> dict[str, Any]:
     capabilities = load_capabilities()
     if not isinstance(payload, dict) or not isinstance(payload.get("data"), list):
         raise ValueError("public model catalog response has an invalid shape")
@@ -75,6 +76,7 @@ def catalog_from_payload(payload: Any, image_model_names: set[str]) -> dict[str,
     video_groups: dict[str, dict[str, list[str]]] = {}
     audio_groups: dict[str, dict[str, list[str]]] = {}
     public_images: set[str] = set()
+    image_capabilities: dict[str, dict[str, Any]] = {}
     unconfigured_images: set[str] = set()
     for item in payload["data"]:
         if not isinstance(item, dict):
@@ -84,8 +86,11 @@ def catalog_from_payload(payload: Any, image_model_names: set[str]) -> dict[str,
         if not model or not isinstance(endpoints, list):
             continue
         if "image-generation" in endpoints:
-            if model in image_model_names:
+            live_capabilities = item.get("image_capabilities")
+            allowed = image_model_names is None or model in image_model_names
+            if allowed and isinstance(live_capabilities, dict):
                 public_images.add(model)
+                image_capabilities[model] = live_capabilities
             else:
                 unconfigured_images.add(model)
         if "openai-video" not in endpoints:
@@ -123,6 +128,7 @@ def catalog_from_payload(payload: Any, image_model_names: set[str]) -> dict[str,
         "source": "live",
         "warning": "",
         "image_models": sorted(public_images),
+        "image_capabilities": image_capabilities,
         "unconfigured_image_models": sorted(unconfigured_images),
         "video_groups": [
             {"group": group, **values}
@@ -137,10 +143,10 @@ def catalog_from_payload(payload: Any, image_model_names: set[str]) -> dict[str,
 
 def load_public_catalog(image_model_names: set[str] | None = None) -> dict[str, Any]:
     capabilities = load_capabilities()
-    if image_model_names is None:
-        image_model_names = set(capabilities.get("image_models", []))
     offline = os.environ.get("CODER_MEDIA_OFFLINE_CATALOG", "").strip().lower() in {"1", "true", "yes"}
     if offline:
+        if image_model_names is None:
+            image_model_names = set(capabilities.get("image_models", []))
         return _fallback_catalog(capabilities, image_model_names, "Offline mode is active; using the bundled group snapshot.")
 
     request = urllib.request.Request(

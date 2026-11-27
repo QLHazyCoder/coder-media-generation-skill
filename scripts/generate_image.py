@@ -461,7 +461,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--state", help="workflow state file returned by --begin")
     parser.add_argument("--prompt", help="image prompt")
     parser.add_argument("--image", help="local input image for an image edit workflow")
-    parser.add_argument("--model", choices=sorted(MODEL_CATALOG), help="explicit model choice")
+    parser.add_argument("--model", help="explicit model choice from the live image catalog")
+    parser.add_argument("--size", help="image dimensions or preset for dimension-based models")
     parser.add_argument("--aspect-ratio", help="image aspect ratio")
     parser.add_argument("--resolution", help="image resolution preset")
     parser.add_argument("--output-dir", default=".", help="directory for the generated file")
@@ -475,8 +476,60 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def model_catalog_for_output(model_names: set[str] | None = None) -> list[dict[str, Any]]:
+def image_config_from_capabilities(model: str, capabilities: Any) -> dict[str, Any] | None:
+    if not isinstance(capabilities, dict):
+        return None
+    size_mode = capabilities.get("size_mode")
+    if size_mode == "dimensions":
+        options = capabilities.get("sizes")
+        parameter = "dimensions"
+        default = capabilities.get("default_size", "")
+        resolution_options: list[str] = []
+        default_resolution = ""
+    else:
+        options = capabilities.get("aspect_ratios")
+        parameter = "aspect_ratio_resolution"
+        default = capabilities.get("default_aspect_ratio", "")
+        resolution_options = capabilities.get("resolutions", [])
+        default_resolution = capabilities.get("default_resolution", "")
+    if not isinstance(options, list) or not isinstance(resolution_options, list):
+        return None
+    if not all(isinstance(value, str) and value for value in [*options, *resolution_options]):
+        return None
+    return {
+        "label": model,
+        "parameter": parameter,
+        "options": options,
+        "default": default,
+        "resolution_options": resolution_options,
+        "default_resolution": default_resolution,
+        "capabilities": capabilities,
+    }
+
+
+def model_config_from_catalog(catalog: Any, model: str) -> dict[str, Any] | None:
+    if isinstance(catalog, dict):
+        live_capabilities = catalog.get("image_capabilities", {})
+        if isinstance(live_capabilities, dict) and model in live_capabilities:
+            config = image_config_from_capabilities(model, live_capabilities[model])
+            if config is not None:
+                return config
+    return MODEL_CATALOG.get(model)
+
+
+def model_catalog_for_output(
+    model_names: set[str] | None = None,
+    image_capabilities: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
     names = set(MODEL_CATALOG) if model_names is None else model_names
+    ordered_models = list(MODEL_CATALOG) if model_names is None else sorted(names)
+    if image_capabilities is not None:
+        configs = {
+            model: image_config_from_capabilities(model, image_capabilities.get(model))
+            for model in ordered_models
+        }
+    else:
+        configs = {model: MODEL_CATALOG.get(model) for model in ordered_models}
     return [
         {
             "model": model,
@@ -489,8 +542,8 @@ def model_catalog_for_output(model_names: set[str] | None = None) -> list[dict[s
             "default_resolution": config.get("default_resolution", ""),
             "capabilities": config["capabilities"],
         }
-        for model, config in MODEL_CATALOG.items()
-        if model in names
+        for model, config in configs.items()
+        if config is not None
     ]
 
 
@@ -499,7 +552,7 @@ def option_display_values(config: dict[str, Any]) -> list[dict[str, str]]:
     return [{"value": option, "label": labels.get(option, option)} for option in config["options"]]
 
 
-def build_payload(args: argparse.Namespace) -> dict[str, Any]:
+def build_payload(args: argparse.Namespace, config: dict[str, Any] | None = None) -> dict[str, Any]:
     if not args.prompt or not args.prompt.strip():
         raise SkillError("--prompt is required")
     if not args.model:
@@ -508,7 +561,9 @@ def build_payload(args: argparse.Namespace) -> dict[str, Any]:
         raise SkillError(f"--timeout must be between 1 and {MAX_REQUEST_TIMEOUT_SECONDS} seconds")
 
     model = args.model
-    config = MODEL_CATALOG[model]
+    config = config or MODEL_CATALOG.get(model)
+    if config is None:
+        raise SkillError(f"{model} is not configured by the live image catalog")
     payload: dict[str, Any] = {
         "model": model,
         "prompt": args.prompt.strip(),
@@ -516,11 +571,24 @@ def build_payload(args: argparse.Namespace) -> dict[str, Any]:
         "response_format": "b64_json",
     }
 
-    legacy_size = getattr(args, "size", None)
-    if legacy_size is not None:
-        if model not in LEGACY_GPT_IMAGE_MODELS or legacy_size not in LEGACY_GPT_IMAGE_SIZES:
-            raise SkillError(f"legacy image size {legacy_size!r} is not supported for {model}")
-        payload["size"] = legacy_size
+    selected_size = getattr(args, "size", None)
+    if config["parameter"] == "dimensions":
+        if not selected_size:
+            raise SkillError(f"--size is required for {model}; select a layout through the workflow first")
+        if selected_size not in config["options"]:
+            raise SkillError(f"unsupported image size {selected_size!r} for {model}")
+        payload["size"] = selected_size
+        capabilities = config["capabilities"]
+        if capabilities["qualities"]:
+            payload["quality"] = capabilities["default_quality"]
+        return payload
+
+    # Ready workflows from the pre-catalog client may still carry a legacy
+    # size. Keep those exact values valid for the verified legacy profiles.
+    if selected_size is not None:
+        if model not in LEGACY_GPT_IMAGE_MODELS or selected_size not in LEGACY_GPT_IMAGE_SIZES:
+            raise SkillError(f"legacy image size {selected_size!r} is not supported for {model}")
+        payload["size"] = selected_size
         payload["quality"] = "auto"
         payload["output_format"] = "png"
         return payload
@@ -752,7 +820,7 @@ def create_workflow_state(prompt: str, input_image: str | None = None) -> Path:
     if not prompt.strip():
         raise SkillError("--prompt is required with --begin")
     validated_input_image = validate_edit_input(Path(input_image)) if input_image else None
-    catalog = load_public_catalog(set(MODEL_CATALOG))
+    catalog = load_public_catalog()
     key_available = bool(os.environ.get("CODER_IMAGE_API_KEY", "").strip() or os.environ.get("CODER_API_KEY", "").strip() or read_local_api_key(local_config_path()))
     state_directory = Path(tempfile.mkdtemp(prefix="coder-api-image-"))
     os.chmod(state_directory, 0o700)
@@ -811,12 +879,13 @@ def workflow_result(state_path: Path, state: dict[str, Any]) -> dict[str, Any]:
     elif status == "model_selection":
         catalog = state.get("catalog", {})
         available_models = set(catalog.get("image_models", [])) if isinstance(catalog, dict) else set(MODEL_CATALOG)
+        image_capabilities = catalog.get("image_capabilities", {}) if isinstance(catalog, dict) else None
         default_model = DEFAULT_MODEL if DEFAULT_MODEL in available_models else None
         result.update(
             {
                 "action": "ask_user_to_choose_model_and_layout",
                 "default_model": default_model,
-                "models": model_catalog_for_output(available_models),
+                "models": model_catalog_for_output(available_models, image_capabilities),
                 "catalog_source": catalog.get("source", "bundled_snapshot"),
                 "catalog_warning": catalog.get("warning", ""),
                 "unconfigured_models": catalog.get("unconfigured_image_models", []),
@@ -824,7 +893,9 @@ def workflow_result(state_path: Path, state: dict[str, Any]) -> dict[str, Any]:
         )
     elif status == "layout_selection":
         model = state["model"]
-        config = MODEL_CATALOG[model]
+        config = model_config_from_catalog(state.get("catalog"), model)
+        if config is None:
+            raise SkillError(f"{model} is not configured by the live image catalog")
         result.update({
             "action": "ask_user_to_choose_layout",
             "model": model,
@@ -871,7 +942,7 @@ def save_local_key_for_workflow(args: argparse.Namespace) -> dict[str, Any]:
 def selected_model(state: dict[str, Any], args: argparse.Namespace) -> str:
     if not args.model:
         raise SkillError("--model is required")
-    model_config = MODEL_CATALOG.get(args.model)
+    model_config = model_config_from_catalog(state.get("catalog"), args.model)
     if state.get("operation") == "edit" and not (
         model_config
         and model_config.get("capabilities", {}).get("supports_editing") is True
@@ -895,10 +966,14 @@ def read_key_input(from_stdin: bool, prompt: str = "Image group API key (input h
     return value.strip()
 
 
-def selected_layout(model: Any, args: argparse.Namespace) -> dict[str, str]:
-    if model not in MODEL_CATALOG:
+def selected_layout(state: dict[str, Any], model: Any, args: argparse.Namespace) -> dict[str, str]:
+    config = model_config_from_catalog(state.get("catalog"), model)
+    if config is None:
         raise SkillError("workflow state has an invalid model")
-    config = MODEL_CATALOG[model]
+    if config["parameter"] == "dimensions":
+        if args.size not in config["options"]:
+            raise SkillError(f"unsupported image size {args.size!r} for {model}")
+        return {"size": args.size}
     if args.aspect_ratio not in config["options"]:
         raise SkillError(f"unsupported aspect ratio {args.aspect_ratio!r} for {model}")
     if args.resolution not in config["resolution_options"]:
@@ -913,7 +988,7 @@ def select_workflow_configuration(args: argparse.Namespace) -> dict[str, Any]:
         raise SkillError("model and layout selection is not the next workflow step")
     model = selected_model(state, args)
     state["model"] = model
-    state["layout"] = selected_layout(model, args)
+    state["layout"] = selected_layout(state, model, args)
     state["status"] = "ready"
     write_private_json(state_path, state)
     return workflow_result(state_path, state)
@@ -935,7 +1010,7 @@ def select_workflow_layout(args: argparse.Namespace) -> dict[str, Any]:
     state = read_workflow_state(state_path)
     if state["status"] != "layout_selection":
         raise SkillError("layout selection is not the next workflow step")
-    state["layout"] = selected_layout(state.get("model"), args)
+    state["layout"] = selected_layout(state, state.get("model"), args)
     state["status"] = "ready"
     write_private_json(state_path, state)
     return workflow_result(state_path, state)
@@ -1227,11 +1302,12 @@ def main() -> int:
         if args.image and not args.begin:
             raise SkillError("--image is accepted only when starting a workflow with --begin")
         if args.list_models:
-            catalog = load_public_catalog(set(MODEL_CATALOG))
+            catalog = load_public_catalog()
             available_models = set(catalog["image_models"])
+            image_capabilities = catalog.get("image_capabilities", {})
             print(json.dumps({
                 "default_model": DEFAULT_MODEL if DEFAULT_MODEL in available_models else None,
-                "models": model_catalog_for_output(available_models),
+                "models": model_catalog_for_output(available_models, image_capabilities),
                 "catalog_source": catalog["source"],
                 "catalog_warning": catalog["warning"],
                 "unconfigured_models": catalog["unconfigured_image_models"],
@@ -1291,10 +1367,10 @@ def main() -> int:
             size=layout.get("size"),
             timeout=args.timeout,
         )
-        payload = build_payload(generation_args)
+        model_config = model_config_from_catalog(state.get("catalog"), state.get("model", ""))
+        payload = build_payload(generation_args, model_config)
         edit_image_path: Path | None = None
         if state.get("operation") == "edit":
-            model_config = MODEL_CATALOG.get(state.get("model"))
             if not (
                 model_config
                 and model_config.get("capabilities", {}).get("supports_editing") is True

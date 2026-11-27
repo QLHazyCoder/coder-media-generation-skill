@@ -41,7 +41,7 @@ If a user gives a key in chat, pass it through non-terminal stdin to `--api-key-
 
 ## Catalog and Group Membership
 
-The live response's `supported_endpoint_types` and `enable_groups` determine current availability. Capability data is curated separately in `model-catalog.json`. Only the intersection of a public model and a verified local profile is selectable. Newly published groups with known models appear without code changes; newly published models remain visible as unconfigured and cannot be submitted until their parameter contract is reviewed and added.
+The live response's `supported_endpoint_types`, `enable_groups`, and `image_capabilities` determine current image availability. Image requests use the complete live capability object returned by New API; `model-catalog.json` supplies the offline fallback and the video/audio verified profiles. Newly published image models appear without a source change when their public capability object is complete. Models without a complete capability object remain unconfigured and cannot be submitted.
 
 The last verified public catalog contained these five video groups:
 

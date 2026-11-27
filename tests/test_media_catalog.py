@@ -30,6 +30,12 @@ class MediaCatalogTest(unittest.TestCase):
                     "model_name": "gpt-image-2",
                     "supported_endpoint_types": ["image-generation"],
                     "enable_groups": ["image"],
+                    "image_capabilities": {
+                        "provider": "openai",
+                        "size_mode": "aspect_ratio_resolution",
+                        "aspect_ratios": ["1:1"],
+                        "resolutions": ["1K"],
+                    },
                 },
                 {
                     "model_name": "speech-2.8",
@@ -45,6 +51,7 @@ class MediaCatalogTest(unittest.TestCase):
         self.assertEqual(groups["新增公开视频组"]["models"], ["grok-imagine-video"])
         self.assertEqual(groups["新增公开视频组"]["unconfigured_models"], ["future-video-model"])
         self.assertEqual(catalog["image_models"], ["gpt-image-2"])
+        self.assertEqual(catalog["image_capabilities"]["gpt-image-2"]["provider"], "openai")
         audio_groups = media_catalog.audio_groups_by_name(catalog)
         self.assertEqual(audio_groups["音频模型"]["models"], ["speech-2.8"])
         self.assertNotIn("billing_expr", str(catalog))
