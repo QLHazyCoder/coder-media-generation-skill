@@ -164,11 +164,13 @@ class GenerateVideoTest(unittest.TestCase):
         self.assertEqual(catalog.returncode, 0)
         catalog_data = json.loads(catalog.stdout)
         video_group = next(item for item in catalog_data["groups"] if item["group"] == "视频模型")
-        self.assertEqual(len(video_group["models"]), 13)
+        self.assertEqual(len(video_group["models"]), 15)
         self.assertIn("doubao-seedance-2-0-260128", video_group["models"])
         self.assertIn("wan3.0-official", video_group["models"])
         self.assertEqual(catalog_data["model_profiles"]["grok-imagine-video"]["resolutions"], ["480p", "720p"])
-        self.assertEqual(catalog_data["model_profiles"]["seedance-2.0"]["duration"], {"min": 5, "max": 15})
+        self.assertEqual(catalog_data["model_profiles"]["seedance-2.0"]["duration"], {"min": 4, "max": 15})
+        self.assertIn("4k", catalog_data["model_profiles"]["seedance-2.0"]["resolutions"])
+        self.assertEqual(catalog_data["model_profiles"]["seedance-2.5-draft"]["resolutions"], ["480p"])
         self.assertEqual(catalog_data["model_profiles"]["seedance-2.5"]["local_image_input"], "upload_to_public_url")
         begun = self.run_skill("--begin", "--prompt", "light in a bottle")
         state = json.loads(begun.stdout)
@@ -301,12 +303,12 @@ class GenerateVideoTest(unittest.TestCase):
     def test_zhiqi_resolution_and_local_image_rules_are_model_specific(self) -> None:
         begun = self.run_skill("--begin", "--prompt", "sunrise")
         state_path = json.loads(begun.stdout)["state"]
-        rejected = self.run_skill(
+        accepted = self.run_skill(
             "--select-configuration", "--state", state_path, "--group", "视频模型", "--model", "seedance-2.0",
             "--seconds", "5", "--resolution", "1080p",
         )
-        self.assertNotEqual(rejected.returncode, 0)
-        self.assertIn("unsupported resolution", rejected.stderr)
+        self.assertEqual(accepted.returncode, 0, accepted.stderr)
+        self.assertEqual(json.loads(accepted.stdout)["status"], "ready")
         video.remove_state(Path(state_path))
 
         with tempfile.TemporaryDirectory() as directory:

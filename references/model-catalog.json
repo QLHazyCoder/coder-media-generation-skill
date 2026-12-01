@@ -67,6 +67,8 @@
       "grok-imagine-video-1.5",
       "H3",
       "seedance-2.0",
+      "seedance-2.5-draft",
+      "seedance-2.5-flash",
       "seedance-2.5",
       "seedance-2.0-fast-offical",
       "seedance-2.0-mini-offical",
@@ -105,116 +107,331 @@
   "video_models": {
     "grok-imagine-video": {
       "adapter": "grok",
-      "duration": { "min": 1, "max": 15 },
-      "resolutions": ["480p", "720p"],
-      "aspect_ratios": ["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3"],
-      "reference_limits": { "images": 1, "videos": 0, "audios": 0 },
+      "duration": {
+        "min": 1,
+        "max": 15
+      },
+      "resolutions": [
+        "480p",
+        "720p"
+      ],
+      "aspect_ratios": [
+        "1:1",
+        "16:9",
+        "9:16",
+        "4:3",
+        "3:4",
+        "3:2",
+        "2:3"
+      ],
+      "reference_limits": {
+        "images": 1,
+        "videos": 0,
+        "audios": 0
+      },
       "local_image_input": "multipart",
       "prompt_required_without_image": true,
       "prompt_required_with_image": false,
-      "optional_parameters": ["generate_audio"]
+      "optional_parameters": [
+        "generate_audio"
+      ]
     },
     "grok-imagine-video-1.5": {
       "adapter": "grok",
-      "duration": { "min": 1, "max": 15 },
-      "resolutions": ["480p", "720p", "1080p"],
-      "aspect_ratios": ["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3"],
-      "reference_limits": { "images": 1, "videos": 0, "audios": 0 },
+      "duration": {
+        "min": 1,
+        "max": 15
+      },
+      "resolutions": [
+        "480p",
+        "720p",
+        "1080p"
+      ],
+      "aspect_ratios": [
+        "1:1",
+        "16:9",
+        "9:16",
+        "4:3",
+        "3:4",
+        "3:2",
+        "2:3"
+      ],
+      "reference_limits": {
+        "images": 1,
+        "videos": 0,
+        "audios": 0
+      },
       "local_image_input": "multipart",
       "prompt_required_without_image": true,
       "prompt_required_with_image": false,
-      "optional_parameters": ["generate_audio"]
+      "optional_parameters": [
+        "generate_audio"
+      ]
     },
     "seedance-2.0": {
       "adapter": "zhiqi",
-      "duration": { "min": 5, "max": 15 },
-      "resolutions": ["480p", "720p"],
-      "aspect_ratios": "passthrough",
-      "reference_limits": { "images": 9, "videos": 3, "audios": 3 },
+      "upstream_model": "seedance-2.0-zq",
+      "duration": {
+        "min": 4,
+        "max": 15
+      },
+      "resolutions": [
+        "480p",
+        "720p",
+        "1080p",
+        "4k"
+      ],
+      "aspect_ratios": [
+        "9:16",
+        "16:9",
+        "1:1",
+        "3:4",
+        "4:3"
+      ],
+      "reference_limits": {
+        "images": 9,
+        "videos": 3,
+        "audios": 3
+      },
       "local_image_input": "upload_to_public_url",
+      "supports_reference_images": true,
+      "supports_reference_videos": true,
+      "supports_reference_audios": true,
       "prompt_required_without_image": true,
       "prompt_required_with_image": true,
-      "optional_parameters": ["generate_audio", "watermark", "seed", "return_last_frame"]
+      "optional_parameters": [
+        "generate_audio",
+        "seed",
+        "return_last_frame"
+      ]
     },
     "seedance-2.5": {
       "adapter": "zhiqi",
-      "duration": { "min": 5, "max": 30 },
-      "resolutions": ["480p", "720p", "1080p"],
-      "aspect_ratios": "passthrough",
-      "reference_limits": { "images": 30, "videos": 10, "audios": 10 },
+      "upstream_model": "seedance-2.5-zq",
+      "duration": {
+        "min": 4,
+        "max": 30
+      },
+      "resolutions": [
+        "480p",
+        "720p",
+        "1080p",
+        "4k"
+      ],
+      "aspect_ratios": [
+        "9:16",
+        "16:9",
+        "1:1",
+        "3:4",
+        "4:3"
+      ],
+      "reference_limits": {
+        "images": 30,
+        "videos": 10,
+        "audios": 10
+      },
       "local_image_input": "upload_to_public_url",
+      "supports_reference_images": true,
+      "supports_reference_videos": true,
+      "supports_reference_audios": true,
       "prompt_required_without_image": true,
       "prompt_required_with_image": true,
-      "optional_parameters": ["generate_audio", "watermark", "seed", "return_last_frame"]
+      "optional_parameters": [
+        "generate_audio",
+        "seed",
+        "return_last_frame"
+      ]
     },
     "seedance-2.0-fast-offical": {
       "adapter": "zhiqi",
-      "duration": { "min": 4, "max": 15 },
-      "resolutions": ["480p", "720p"],
-      "aspect_ratios": ["9:16", "16:9", "1:1", "3:4", "4:3"],
-      "reference_limits": { "images": 9, "videos": 3, "audios": 3 },
+      "duration": {
+        "min": 4,
+        "max": 15
+      },
+      "resolutions": [
+        "480p",
+        "720p"
+      ],
+      "aspect_ratios": [
+        "9:16",
+        "16:9",
+        "1:1",
+        "3:4",
+        "4:3"
+      ],
+      "reference_limits": {
+        "images": 9,
+        "videos": 3,
+        "audios": 3
+      },
       "local_image_input": "upload_to_public_url",
       "supports_first_last_frames": true,
       "prompt_required_without_image": true,
       "prompt_required_with_image": true,
-      "optional_parameters": ["generate_audio", "watermark", "seed", "return_last_frame"]
+      "optional_parameters": [
+        "generate_audio",
+        "seed",
+        "return_last_frame"
+      ],
+      "upstream_model": "seedance-2.0-fast-offical"
     },
     "seedance-2.0-mini-offical": {
       "adapter": "zhiqi",
-      "duration": { "min": 4, "max": 15 },
-      "resolutions": ["480p", "720p"],
-      "aspect_ratios": ["9:16", "16:9", "1:1", "3:4", "4:3"],
-      "reference_limits": { "images": 9, "videos": 3, "audios": 3 },
+      "duration": {
+        "min": 4,
+        "max": 15
+      },
+      "resolutions": [
+        "480p",
+        "720p"
+      ],
+      "aspect_ratios": [
+        "9:16",
+        "16:9",
+        "1:1",
+        "3:4",
+        "4:3"
+      ],
+      "reference_limits": {
+        "images": 9,
+        "videos": 3,
+        "audios": 3
+      },
       "local_image_input": "upload_to_public_url",
       "supports_first_last_frames": true,
       "prompt_required_without_image": true,
       "prompt_required_with_image": true,
-      "optional_parameters": ["generate_audio", "watermark", "seed", "return_last_frame"]
+      "optional_parameters": [
+        "generate_audio",
+        "seed",
+        "return_last_frame"
+      ],
+      "upstream_model": "seedance-2.0-mini-offical"
     },
     "seedance-2.0-offical": {
       "adapter": "zhiqi",
-      "duration": { "min": 4, "max": 15 },
-      "resolutions": ["480p", "720p", "1080p"],
-      "aspect_ratios": ["9:16", "16:9", "1:1", "3:4", "4:3"],
-      "reference_limits": { "images": 9, "videos": 3, "audios": 3 },
+      "duration": {
+        "min": 4,
+        "max": 15
+      },
+      "resolutions": [
+        "480p",
+        "720p",
+        "1080p"
+      ],
+      "aspect_ratios": [
+        "9:16",
+        "16:9",
+        "1:1",
+        "3:4",
+        "4:3"
+      ],
+      "reference_limits": {
+        "images": 9,
+        "videos": 3,
+        "audios": 3
+      },
       "local_image_input": "upload_to_public_url",
       "supports_first_last_frames": true,
       "prompt_required_without_image": true,
       "prompt_required_with_image": true,
-      "optional_parameters": ["generate_audio", "watermark", "seed", "return_last_frame"]
+      "optional_parameters": [
+        "generate_audio",
+        "seed",
+        "return_last_frame"
+      ],
+      "upstream_model": "seedance-2.0-offical"
     },
     "H3": {
       "adapter": "zhiqi",
-      "duration": { "min": 4, "max": 15 },
-      "resolutions": ["720p"],
-      "aspect_ratios": ["9:16", "16:9", "4:3", "3:4", "1:1"],
-      "reference_limits": { "images": 9, "videos": 0, "audios": 3 },
+      "duration": {
+        "min": 4,
+        "max": 15
+      },
+      "resolutions": [
+        "720p"
+      ],
+      "aspect_ratios": [
+        "9:16",
+        "16:9",
+        "4:3",
+        "3:4",
+        "1:1"
+      ],
+      "reference_limits": {
+        "images": 9,
+        "videos": 0,
+        "audios": 3
+      },
       "local_image_input": "upload_to_public_url",
       "prompt_required_without_image": true,
       "prompt_required_with_image": true,
-      "optional_parameters": ["generate_audio", "seed", "return_last_frame"]
+      "optional_parameters": [
+        "generate_audio",
+        "seed",
+        "return_last_frame"
+      ]
     },
     "wan3.0-official": {
       "adapter": "zhiqi",
       "upstream_model": "wan3.0-yuanlian",
-      "duration": { "min": 2, "max": 30 },
+      "duration": {
+        "min": 2,
+        "max": 30
+      },
       "supports_auto_duration": true,
-      "resolutions": ["480p", "720p", "1080p"],
-      "aspect_ratios": ["adaptive", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"],
-      "reference_limits": { "images": 10, "videos": 5, "audios": 5 },
+      "resolutions": [
+        "480p",
+        "720p",
+        "1080p"
+      ],
+      "aspect_ratios": [
+        "adaptive",
+        "21:9",
+        "16:9",
+        "4:3",
+        "1:1",
+        "3:4",
+        "9:16"
+      ],
+      "reference_limits": {
+        "images": 10,
+        "videos": 5,
+        "audios": 5
+      },
       "local_image_input": "upload_to_public_url",
       "supports_reference_images": true,
       "supports_reference_videos": true,
       "supports_reference_audios": true,
       "prompt_required_without_image": true,
       "prompt_required_with_image": true,
-      "optional_parameters": ["generate_audio", "prompt_extend", "watermark", "seed"]
+      "optional_parameters": [
+        "generate_audio",
+        "prompt_extend",
+        "watermark",
+        "seed"
+      ]
     },
     "doubao-seedance-2-0-260128": {
       "adapter": "rolldek",
-      "duration": { "min": 4, "max": 15 },
-      "resolutions": ["480p", "720p", "1080p", "4k"],
-      "aspect_ratios": ["16:9", "9:16", "1:1", "21:9", "4:3", "3:4"],
+      "duration": {
+        "min": 4,
+        "max": 15
+      },
+      "resolutions": [
+        "480p",
+        "720p",
+        "1080p",
+        "4k"
+      ],
+      "aspect_ratios": [
+        "16:9",
+        "9:16",
+        "1:1",
+        "21:9",
+        "4:3",
+        "3:4"
+      ],
       "reference_limits": null,
       "local_image_input": "upload_to_public_url",
       "supports_reference_images": true,
@@ -223,13 +440,30 @@
       "supports_first_last_frames": true,
       "prompt_required_without_image": true,
       "prompt_required_with_image": true,
-      "optional_parameters": ["generate_audio", "watermark", "seed"]
+      "optional_parameters": [
+        "generate_audio",
+        "watermark",
+        "seed"
+      ]
     },
     "doubao-seedance-2-0-fast-260128": {
       "adapter": "rolldek",
-      "duration": { "min": 4, "max": 15 },
-      "resolutions": ["480p", "720p"],
-      "aspect_ratios": ["16:9", "9:16", "1:1", "21:9", "4:3", "3:4"],
+      "duration": {
+        "min": 4,
+        "max": 15
+      },
+      "resolutions": [
+        "480p",
+        "720p"
+      ],
+      "aspect_ratios": [
+        "16:9",
+        "9:16",
+        "1:1",
+        "21:9",
+        "4:3",
+        "3:4"
+      ],
       "reference_limits": null,
       "local_image_input": "upload_to_public_url",
       "supports_reference_images": true,
@@ -238,13 +472,30 @@
       "supports_first_last_frames": true,
       "prompt_required_without_image": true,
       "prompt_required_with_image": true,
-      "optional_parameters": ["generate_audio", "watermark", "seed"]
+      "optional_parameters": [
+        "generate_audio",
+        "watermark",
+        "seed"
+      ]
     },
     "doubao-seedance-2-0-mini-260615": {
       "adapter": "rolldek",
-      "duration": { "min": 4, "max": 15 },
-      "resolutions": ["480p", "720p"],
-      "aspect_ratios": ["16:9", "9:16", "1:1", "21:9", "4:3", "3:4"],
+      "duration": {
+        "min": 4,
+        "max": 15
+      },
+      "resolutions": [
+        "480p",
+        "720p"
+      ],
+      "aspect_ratios": [
+        "16:9",
+        "9:16",
+        "1:1",
+        "21:9",
+        "4:3",
+        "3:4"
+      ],
       "reference_limits": null,
       "local_image_input": "upload_to_public_url",
       "supports_reference_images": true,
@@ -253,13 +504,31 @@
       "supports_first_last_frames": true,
       "prompt_required_without_image": true,
       "prompt_required_with_image": true,
-      "optional_parameters": ["generate_audio", "watermark", "seed"]
+      "optional_parameters": [
+        "generate_audio",
+        "watermark",
+        "seed"
+      ]
     },
     "doubao-seedance-2-5-260628": {
       "adapter": "rolldek",
-      "duration": { "min": 4, "max": 30 },
-      "resolutions": ["480p", "720p", "1080p"],
-      "aspect_ratios": ["16:9", "9:16", "1:1", "21:9", "4:3", "3:4"],
+      "duration": {
+        "min": 4,
+        "max": 30
+      },
+      "resolutions": [
+        "480p",
+        "720p",
+        "1080p"
+      ],
+      "aspect_ratios": [
+        "16:9",
+        "9:16",
+        "1:1",
+        "21:9",
+        "4:3",
+        "3:4"
+      ],
       "reference_limits": null,
       "local_image_input": "upload_to_public_url",
       "supports_reference_images": true,
@@ -268,7 +537,80 @@
       "supports_first_last_frames": true,
       "prompt_required_without_image": true,
       "prompt_required_with_image": true,
-      "optional_parameters": ["generate_audio", "watermark", "seed"]
+      "optional_parameters": [
+        "generate_audio",
+        "watermark",
+        "seed"
+      ]
+    },
+    "seedance-2.5-draft": {
+      "adapter": "zhiqi",
+      "upstream_model": "seedance-2.5-draft-zq",
+      "duration": {
+        "min": 4,
+        "max": 30
+      },
+      "resolutions": [
+        "480p"
+      ],
+      "aspect_ratios": [
+        "9:16",
+        "16:9",
+        "1:1",
+        "3:4",
+        "4:3"
+      ],
+      "reference_limits": {
+        "images": 30,
+        "videos": 10,
+        "audios": 10
+      },
+      "local_image_input": "upload_to_public_url",
+      "supports_reference_images": true,
+      "supports_reference_videos": true,
+      "supports_reference_audios": true,
+      "prompt_required_without_image": true,
+      "prompt_required_with_image": true,
+      "optional_parameters": [
+        "generate_audio",
+        "seed",
+        "return_last_frame"
+      ]
+    },
+    "seedance-2.5-flash": {
+      "adapter": "zhiqi",
+      "upstream_model": "seedance-2.5-flash-zq",
+      "duration": {
+        "min": 4,
+        "max": 30
+      },
+      "resolutions": [
+        "480p",
+        "720p"
+      ],
+      "aspect_ratios": [
+        "9:16",
+        "16:9",
+        "1:1",
+        "3:4",
+        "4:3"
+      ],
+      "reference_limits": {
+        "images": 10,
+        "videos": 5,
+        "audios": 5
+      },
+      "local_image_input": "upload_to_public_url",
+      "supports_reference_images": true,
+      "supports_reference_videos": true,
+      "supports_reference_audios": true,
+      "prompt_required_without_image": true,
+      "prompt_required_with_image": true,
+      "optional_parameters": [
+        "generate_audio",
+        "seed",
+        "return_last_frame"
+      ]
     }
   },
   "fallback_audio_groups": {
@@ -285,32 +627,69 @@
     "Suno v5.5": {
       "kind": "music",
       "endpoint": "openai-chat",
-      "formats": ["mp3", "wav", "m4a"],
+      "formats": [
+        "mp3",
+        "wav",
+        "m4a"
+      ],
       "supports_voice": false
     },
     "suno_music": {
       "kind": "music",
       "endpoint": "openai-chat",
-      "formats": ["mp3", "wav", "m4a"],
+      "formats": [
+        "mp3",
+        "wav",
+        "m4a"
+      ],
       "supports_voice": false
     },
     "suno-v6-mini": {
       "kind": "music",
       "endpoint": "openai-chat",
-      "formats": ["mp3", "wav", "m4a"],
+      "formats": [
+        "mp3",
+        "wav",
+        "m4a"
+      ],
       "supports_voice": false
     },
     "suno-v6-wild": {
       "kind": "music",
       "endpoint": "openai-chat",
-      "formats": ["mp3", "wav", "m4a"],
+      "formats": [
+        "mp3",
+        "wav",
+        "m4a"
+      ],
       "supports_voice": false
     },
     "gemini-3.1-flash-tts": {
       "kind": "tts",
       "endpoint": "audio-speech",
-      "formats": ["mp3", "wav", "opus", "aac", "flac", "pcm"],
-      "voices": ["alloy", "ash", "ballad", "coral", "echo", "fable", "nova", "onyx", "sage", "shimmer", "verse", "marin", "cedar"],
+      "formats": [
+        "mp3",
+        "wav",
+        "opus",
+        "aac",
+        "flac",
+        "pcm"
+      ],
+      "voices": [
+        "alloy",
+        "ash",
+        "ballad",
+        "coral",
+        "echo",
+        "fable",
+        "nova",
+        "onyx",
+        "sage",
+        "shimmer",
+        "verse",
+        "marin",
+        "cedar"
+      ],
       "default_voice": "alloy",
       "default_format": "mp3",
       "default_speed": 1
@@ -318,7 +697,13 @@
     "speech-2.8": {
       "kind": "tts",
       "endpoint": "audio-speech",
-      "formats": ["mp3", "wav", "flac", "aac", "pcm"],
+      "formats": [
+        "mp3",
+        "wav",
+        "flac",
+        "aac",
+        "pcm"
+      ],
       "voices": [],
       "default_voice": "",
       "default_format": "mp3",
