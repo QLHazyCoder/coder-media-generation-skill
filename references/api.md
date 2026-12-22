@@ -50,13 +50,13 @@ The first catalog read fetches the public response and stores a sanitized copy a
 
 The last verified public catalog contained these five video groups:
 
-| Public group | Public video models in that group |
-| --- | --- |
-| `视频模型` | `grok-imagine-video`, `grok-imagine-video-1.5`, `H3`, `seedance-2.0`, `seedance-2.5-draft`, `seedance-2.5-flash`, `seedance-2.5`, `seedance-2.0-fast-offical`, `seedance-2.0-mini-offical`, `seedance-2.0-offical`, `wan3.0-official`, `doubao-seedance-2-0-260128`, `doubao-seedance-2-0-fast-260128`, `doubao-seedance-2-0-mini-260615`, `doubao-seedance-2-5-260628` |
-| `seedance官渠 720&1080p 国内` | Four `doubao-seedance-*` models listed below |
-| `视频-seedance官渠-全分辨率-国内` | Four `doubao-seedance-*` models listed below |
-| `seedance官渠 全分辨率 海外版` | Four `doubao-seedance-*` models listed below |
-| `seedance官渠 720p 海外版` | Four `doubao-seedance-*` models listed below |
+| Public group | Group and model range | Public video models in that group |
+| --- | --- | --- |
+| `视频模型` | Other active video models. Use each model's verified profile. | `grok-imagine-video`, `grok-imagine-video-1.5`, `H3`, `seedance-2.0`, `seedance-2.5-draft`, `seedance-2.5-flash`, `seedance-2.5`, `seedance-2.0-fast-offical`, `seedance-2.0-mini-offical`, `seedance-2.0-offical`, `wan3.0-official`, `doubao-seedance-2-0-260128`, `doubao-seedance-2-0-fast-260128`, `doubao-seedance-2-0-mini-260615`, `doubao-seedance-2-5-260628` |
+| `seedance官渠 720&1080p 国内` | Domestic group. Supports 720p, 1080p, 4K, and asset library. Seedance 2.0 and 2.5 reach 4K. Fast and Mini reach 720p. | Four `doubao-seedance-*` models listed below |
+| `视频-seedance官渠-全分辨率-国内` | Domestic full-resolution group. Seedance 2.0 and 2.5 reach 4K. Fast and Mini reach 720p. | Four `doubao-seedance-*` models listed below |
+| `seedance官渠 全分辨率 海外版` | Overseas full-resolution group. Seedance 2.0 and 2.5 reach 4K. Fast and Mini reach 720p. | Four `doubao-seedance-*` models listed below |
+| `seedance官渠 720p 海外版` | This group supports 720p, 1080p, 4K, assets and NSFW. Fast and Mini reach 720p. | Four `doubao-seedance-*` models listed below |
 
 The four models shared by the latter groups are `doubao-seedance-2-0-260128`, `doubao-seedance-2-0-fast-260128`, `doubao-seedance-2-0-mini-260615`, and `doubao-seedance-2-5-260628`. This table is an offline fallback snapshot, not a replacement for live group discovery.
 
@@ -83,11 +83,11 @@ The current audio fallback group is `音频模型`. Its verified models are `Sun
 - Create: `POST /videos` with JSON or, for Grok local-image input, multipart.
 - Status: `GET /videos/{id}`.
 - Content: authenticated `GET /videos/{id}/content`, saved as a local MP4 after signature and size checks.
-- Grok receives `seconds`; the ZeeQi and RollDek adapters receive `duration`. The public group and model name remain the exact names selected by the user.
+- Video requests use `seconds` or `duration` according to the selected model profile. The public group and model name remain the exact names selected by the user.
 - Normalized reference fields are `input_reference`, `reference_image_urls`, `reference_video_urls`, `reference_audio_urls`, `first_frame_image_url`, and `last_frame_image_url`. The skill does not send vendor-native `content` arrays. The installed task plugin is responsible for upstream format conversion.
-- RollDek profiles use JSON public URLs; local image files are uploaded first because the adapter does not accept local multipart. ZeeQi profiles also use a public URL for local images. Grok accepts a local image as multipart. Upload uses the same selected video-group key as the video request; the token is sent only to the fixed upload endpoint and the configured gateway host.
+- Models that accept public URLs require local image files to be uploaded first. Grok accepts a local image as multipart. Upload uses the selected video-group key and the configured gateway host.
 - Supported parameter values and confirmed per-model duration/reference limits are in `model-catalog.json`. Do not infer options from names, pricing expressions, or another model's profile.
-- The `seedance-2.0`, `seedance-2.5`, `seedance-2.5-draft`, `seedance-2.5-flash`, three `offical`, and H3 profiles use the explicit five-value ZeeQi ratio enum. Grok and RollDek use their profile-specific enums.
+- Each model uses the ratio values declared in its verified profile.
 - `seedance-2.0` supports 480p/720p/1080p/4K for 4–15 seconds. `seedance-2.5-draft` is 480p-only; `seedance-2.5-flash` supports 480p/720p; `seedance-2.5` supports through 4K. All three 2.5 profiles run 4–30 seconds and use the same five ratios.
 - `wan3.0-official` is the public alias for ZeeQi's `wan3.0-yuanlian` upstream model. It accepts 2–30 seconds, `-1` for automatic duration, 480p/720p/1080p, the seven documented ratios (`adaptive`, `21:9`, `16:9`, `4:3`, `1:1`, `3:4`, `9:16`), up to 10 images/5 videos/5 audio references, and the optional `prompt_extend`, `watermark`, `generate_audio`, and `seed` fields.
 

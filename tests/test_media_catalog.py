@@ -107,6 +107,10 @@ class MediaCatalogTest(unittest.TestCase):
 
     def test_bundled_snapshot_has_five_exact_video_group_profiles(self) -> None:
         capabilities = media_catalog.load_capabilities()
+        self.assertEqual(
+            capabilities["video_models"]["doubao-seedance-2-5-260628"]["resolutions"],
+            ["480p", "720p", "1080p", "4k"],
+        )
         catalog = media_catalog._fallback_catalog(capabilities, set(capabilities["image_models"]), "offline")
         image_groups = media_catalog.image_groups_by_name(catalog)
         self.assertEqual(
