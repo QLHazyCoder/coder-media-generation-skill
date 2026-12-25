@@ -538,6 +538,22 @@ def state_result(path: Path, state: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
+def validate_grok_reference_images(model: str, profile: dict[str, Any], state: dict[str, Any], resolution: str) -> None:
+    references = state.get("reference_image_urls", [])
+    if not references:
+        return
+    if not profile.get("supports_reference_images"):
+        raise SkillError(f"{model} only accepts a single image input")
+    maximum = profile["reference_limits"]["images"]
+    if len(references) > maximum:
+        raise SkillError(f"{model} accepts at most {maximum} reference images")
+    allowed = profile["reference_image_resolutions"]
+    if resolution not in allowed:
+        raise SkillError(f"reference images for {model} require {', '.join(allowed)}")
+    if not (state.get("image_path") or state.get("image_url") or state.get("prompt", "").strip()):
+        raise SkillError(f"{model} requires a non-empty prompt for reference images without a first frame")
+
+
 def select_configuration(state: dict[str, Any], args: argparse.Namespace) -> None:
     if state["status"] != "model_selection":
         raise SkillError("video model selection is not the next workflow step")
@@ -574,10 +590,12 @@ def select_configuration(state: dict[str, Any], args: argparse.Namespace) -> Non
         raise SkillError(f"{args.model} does not support first/last-frame input")
     if first_frame and not profile.get("allows_mixed_frame_references") and (main_image or reference_images or reference_videos or reference_audios):
         raise SkillError("first/last-frame input cannot be combined with other reference media")
-    if profile["adapter"] == "grok" and (reference_images or reference_videos or reference_audios or first_frame or last_frame):
-        raise SkillError(f"{args.model} accepts one image input, not reference arrays, video/audio, or first/last frames")
     limits = profile.get("reference_limits")
-    if isinstance(limits, dict):
+    if profile["adapter"] == "grok":
+        if reference_videos or reference_audios or first_frame or last_frame:
+            raise SkillError(f"{args.model} does not accept reference video/audio or first/last-frame options")
+        validate_grok_reference_images(args.model, profile, state, args.resolution)
+    elif isinstance(limits, dict):
         counts = {
             "images": int(main_image) + len(reference_images) + int(bool(first_frame)) + int(bool(last_frame)),
             "videos": len(reference_videos),
@@ -641,6 +659,10 @@ def request_payload(state: dict[str, Any], resolved_image_url: str | None = None
     if not isinstance(seconds, int) or isinstance(seconds, bool) or (seconds == -1 and not supports_auto_duration) or (seconds != -1 and not duration["min"] <= seconds <= duration["max"]) or resolution not in VIDEO_MODELS[model]:
         raise SkillError("video workflow configuration is invalid")
     adapter = profile["adapter"]
+    if adapter == "grok":
+        validate_grok_reference_images(model, profile, state, resolution)
+        if "generate_audio" in settings and "generate_audio" not in profile.get("optional_parameters", []):
+            raise SkillError(f"{model} does not declare generate_audio as a supported option")
     if adapter != "grok" and state.get("image_path") and not resolved_image_url:
         raise SkillError(f"{model} requires uploading the local reference image before submission")
     payload: dict[str, Any] = {"model": model, "resolution": resolution}
@@ -683,9 +705,12 @@ def multipart_payload(payload: dict[str, Any], image_path: Path) -> tuple[bytes,
     boundary = f"----CoderAPIVideo{secrets.token_hex(16)}"
     body = bytearray()
     for key, value in payload.items():
-        body.extend(f'--{boundary}\r\nContent-Disposition: form-data; name="{key}"\r\n\r\n'.encode("ascii"))
-        body.extend((str(value).lower() if isinstance(value, bool) else str(value)).encode("utf-8"))
-        body.extend(b"\r\n")
+        values = value if isinstance(value, list) else [value]
+        for item in values:
+            body.extend(f'--{boundary}\r\nContent-Disposition: form-data; name="{key}"\r\n\r\n'.encode("ascii"))
+            text = str(item).lower() if isinstance(item, bool) else str(item)
+            body.extend(text.encode("utf-8"))
+            body.extend(b"\r\n")
     mime = inferred_mime_type(image_bytes[:12], "")
     extension = {"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp"}[mime]
     body.extend(f'--{boundary}\r\nContent-Disposition: form-data; name="image"; filename="reference.{extension}"\r\nContent-Type: {mime}\r\n\r\n'.encode("ascii"))

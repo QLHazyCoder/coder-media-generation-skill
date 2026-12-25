@@ -159,16 +159,16 @@
         "2:3"
       ],
       "reference_limits": {
-        "images": 1,
+        "images": 14,
         "videos": 0,
         "audios": 0
       },
+      "supports_reference_images": true,
+      "reference_image_resolutions": ["480p", "720p"],
       "local_image_input": "multipart",
       "prompt_required_without_image": true,
       "prompt_required_with_image": false,
-      "optional_parameters": [
-        "generate_audio"
-      ]
+      "optional_parameters": []
     },
     "seedance-2.0": {
       "adapter": "zhiqi",

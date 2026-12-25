@@ -59,7 +59,11 @@ class MockVideoAPI(BaseHTTPRequestHandler):
             payload = {}
             for part in multipart.iter_parts():
                 name = part.get_param("name", header="content-disposition")
-                payload[name] = part.get_payload(decode=True) if name == "image" else part.get_payload(decode=True).decode()
+                value = part.get_payload(decode=True)
+                if name == "reference_image_urls":
+                    payload.setdefault(name, []).append(value.decode())
+                else:
+                    payload[name] = value if name == "image" else value.decode()
         else:
             payload = json.loads(body)
         self.__class__.submitted.append(payload)
@@ -693,6 +697,60 @@ class GenerateVideoTest(unittest.TestCase):
             self.assertEqual(payload["seconds"], "5")
             self.assertNotIn("aspect_ratio", payload)
             video.remove_state(Path(path))
+
+    def test_grok_reference_url_array_and_model_limits(self) -> None:
+        urls = ["https://media.example/first.jpg", "https://media.example/second.jpg"]
+        begun = self.run_skill(
+            "--begin", "--prompt", "Keep both subjects in view",
+            "--reference-image-url", urls[0], "--reference-image-url", urls[1],
+        )
+        self.assertEqual(begun.returncode, 0, begun.stderr)
+        path = Path(json.loads(begun.stdout)["state"])
+        self.addCleanup(video.remove_state, path)
+        settings = ["--select-configuration", "--state", str(path), "--group", "视频模型",
+                    "--seconds", "1", "--aspect-ratio", "9:16"]
+        for model, resolution, options, expected_error in (
+            ("grok-imagine-video", "480p", [], "only accepts a single image"),
+            ("grok-imagine-video-1.5", "1080p", [], "require 480p, 720p"),
+            ("grok-imagine-video-1.5", "480p", ["--no-generate-audio"], "generate_audio"),
+        ):
+            with self.subTest(model=model, resolution=resolution, options=options):
+                failed = self.run_skill(*settings, "--model", model, "--resolution", resolution, *options)
+                self.assertNotEqual(failed.returncode, 0)
+                self.assertIn(expected_error, failed.stderr + failed.stdout)
+        self.assertEqual(MockVideoAPI.submitted, [])
+        ready = self.run_skill(*settings, "--model", "grok-imagine-video-1.5", "--resolution", "480p")
+        self.assertEqual(ready.returncode, 0, ready.stderr)
+        submitted = self.run_skill("--submit", "--state", str(path))
+        self.assertEqual(submitted.returncode, 0, submitted.stderr)
+        self.assertEqual(MockVideoAPI.submitted, [{
+            "model": "grok-imagine-video-1.5", "prompt": "Keep both subjects in view",
+            "seconds": 1, "resolution": "480p", "aspect_ratio": "9:16", "reference_image_urls": urls,
+        }])
+
+    def test_grok_multipart_keeps_local_first_frame_and_each_reference_url(self) -> None:
+        urls = ["https://media.example/first.jpg", "https://media.example/second.jpg"]
+        with tempfile.TemporaryDirectory() as directory:
+            image_path = Path(directory) / "first.png"
+            image_path.write_bytes(PNG_BYTES)
+            begun = self.run_skill(
+                "--begin", "--image", str(image_path),
+                "--reference-image-url", urls[0], "--reference-image-url", urls[1],
+            )
+            self.assertEqual(begun.returncode, 0, begun.stderr)
+            path = Path(json.loads(begun.stdout)["state"])
+            self.addCleanup(video.remove_state, path)
+            ready = self.run_skill(
+                "--select-configuration", "--state", str(path), "--group", "视频模型",
+                "--model", "grok-imagine-video-1.5", "--seconds", "1", "--resolution", "720p",
+            )
+            self.assertEqual(ready.returncode, 0, ready.stderr)
+            submitted = self.run_skill("--submit", "--state", str(path))
+            self.assertEqual(submitted.returncode, 0, submitted.stderr)
+        self.assertEqual(MockVideoAPI.submitted, [{
+            "model": "grok-imagine-video-1.5", "seconds": "1", "resolution": "720p",
+            "image": PNG_BYTES, "reference_image_urls": urls,
+        }])
 
     def test_invalid_or_oversized_reference_is_rejected_before_a_request(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

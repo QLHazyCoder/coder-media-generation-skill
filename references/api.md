@@ -86,6 +86,7 @@ The current audio fallback group is `音频模型`. Its verified models are `Sun
 - Video requests use `seconds` or `duration` according to the selected model profile. The public group and model name remain the exact names selected by the user.
 - Normalized reference fields are `input_reference`, `reference_image_urls`, `reference_video_urls`, `reference_audio_urls`, `first_frame_image_url`, and `last_frame_image_url`. The skill does not send vendor-native `content` arrays. The installed task plugin is responsible for upstream format conversion.
 - Models that accept public URLs require local image files to be uploaded first. Grok accepts a local image as multipart. Upload uses the selected video-group key and the configured gateway host.
+- `grok-imagine-video-1.5` accepts up to 14 public reference image URLs with `--reference-image-url` repeated once per URL. Use 480p or 720p with the URL array. The model accepts an optional single first frame, and requires a prompt for reference URLs without a first frame. Leave the audio toggle unset for this model.
 - Supported parameter values and confirmed per-model duration/reference limits are in `model-catalog.json`. Do not infer options from names, pricing expressions, or another model's profile.
 - Each model uses the ratio values declared in its verified profile.
 - `seedance-2.0` supports 480p/720p/1080p/4K for 4–15 seconds. `seedance-2.5-draft` is 480p-only; `seedance-2.5-flash` supports 480p/720p; `seedance-2.5` supports through 4K. All three 2.5 profiles run 4–30 seconds and use the same five ratios.
