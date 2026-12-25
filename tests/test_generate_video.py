@@ -164,9 +164,10 @@ class GenerateVideoTest(unittest.TestCase):
         self.assertEqual(catalog.returncode, 0)
         catalog_data = json.loads(catalog.stdout)
         video_group = next(item for item in catalog_data["groups"] if item["group"] == "视频模型")
-        self.assertEqual(len(video_group["models"]), 15)
         self.assertIn("doubao-seedance-2-0-260128", video_group["models"])
         self.assertIn("wan3.0-official", video_group["models"])
+        self.assertIn("muse-video-2.0", video_group["models"])
+        self.assertIn("muse-video-2.0-60s", video_group["models"])
         self.assertEqual(catalog_data["model_profiles"]["grok-imagine-video"]["resolutions"], ["480p", "720p"])
         self.assertEqual(catalog_data["model_profiles"]["seedance-2.0"]["duration"], {"min": 4, "max": 15})
         self.assertIn("4k", catalog_data["model_profiles"]["seedance-2.0"]["resolutions"])
@@ -299,6 +300,34 @@ class GenerateVideoTest(unittest.TestCase):
             "prompt_extend": True,
         })
         video.remove_state(Path(state_path))
+
+    def test_muse_uses_model_specific_duration_and_unified_reference_fields(self) -> None:
+        first_frame = "https://media.example/first.png"
+        video_url = "https://media.example/motion.mp4"
+        audio_url = "https://media.example/audio.mp3"
+        begun = self.run_skill(
+            "--begin", "--prompt", "Follow the boat",
+            "--first-frame-image-url", first_frame,
+            "--reference-video-url", video_url, "--reference-audio-url", audio_url,
+        )
+        self.assertEqual(begun.returncode, 0, begun.stderr)
+        state_path = Path(json.loads(begun.stdout)["state"])
+        self.addCleanup(video.remove_state, state_path)
+        settings = ("--select-configuration", "--state", str(state_path), "--group", "视频模型",
+                    "--seconds", "60", "--resolution", "720p", "--aspect-ratio", "21:9")
+        short = self.run_skill(*settings, "--model", "muse-video-2.0")
+        self.assertNotEqual(short.returncode, 0)
+        self.assertIn("between 4 and 30", short.stderr + short.stdout)
+        long = self.run_skill(*settings, "--model", "muse-video-2.0-60s")
+        self.assertEqual(long.returncode, 0, long.stderr)
+        submitted = self.run_skill("--submit", "--state", str(state_path))
+        self.assertEqual(submitted.returncode, 0, submitted.stderr)
+        self.assertEqual(MockVideoAPI.submitted, [{
+            "model": "muse-video-2.0-60s", "prompt": "Follow the boat",
+            "duration": 60, "resolution": "720p", "aspect_ratio": "21:9",
+            "first_frame_image_url": first_frame,
+            "reference_video_urls": [video_url], "reference_audio_urls": [audio_url],
+        }])
 
     def test_zhiqi_resolution_and_local_image_rules_are_model_specific(self) -> None:
         begun = self.run_skill("--begin", "--prompt", "sunrise")

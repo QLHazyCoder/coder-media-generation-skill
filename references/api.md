@@ -52,7 +52,7 @@ The last verified public catalog contained these five video groups:
 
 | Public group | Group and model range | Public video models in that group |
 | --- | --- | --- |
-| `视频模型` | Other active video models. Use each model's verified profile. | `grok-imagine-video`, `grok-imagine-video-1.5`, `H3`, `seedance-2.0`, `seedance-2.5-draft`, `seedance-2.5-flash`, `seedance-2.5`, `seedance-2.0-fast-offical`, `seedance-2.0-mini-offical`, `seedance-2.0-offical`, `wan3.0-official`, `doubao-seedance-2-0-260128`, `doubao-seedance-2-0-fast-260128`, `doubao-seedance-2-0-mini-260615`, `doubao-seedance-2-5-260628` |
+| `视频模型` | Other active video models. Use each model's verified profile. | `grok-imagine-video`, `grok-imagine-video-1.5`, `H3`, `seedance-2.0`, `seedance-2.5-draft`, `seedance-2.5-flash`, `seedance-2.5`, `seedance-2.0-fast-offical`, `seedance-2.0-mini-offical`, `seedance-2.0-offical`, `wan3.0-official`, `muse-video-2.0`, `muse-video-2.0-60s`, `doubao-seedance-2-0-260128`, `doubao-seedance-2-0-fast-260128`, `doubao-seedance-2-0-mini-260615`, `doubao-seedance-2-5-260628` |
 | `seedance官渠 720&1080p 国内` | Domestic group. Supports 720p, 1080p, 4K, and asset library. Seedance 2.0 and 2.5 reach 4K. Fast and Mini reach 720p. | Four `doubao-seedance-*` models listed below |
 | `视频-seedance官渠-全分辨率-国内` | Domestic full-resolution group. Seedance 2.0 and 2.5 reach 4K. Fast and Mini reach 720p. | Four `doubao-seedance-*` models listed below |
 | `seedance官渠 全分辨率 海外版` | Overseas full-resolution group. Seedance 2.0 and 2.5 reach 4K. Fast and Mini reach 720p. | Four `doubao-seedance-*` models listed below |
@@ -89,7 +89,8 @@ The current audio fallback group is `音频模型`. Its verified models are `Sun
 - Supported parameter values and confirmed per-model duration/reference limits are in `model-catalog.json`. Do not infer options from names, pricing expressions, or another model's profile.
 - Each model uses the ratio values declared in its verified profile.
 - `seedance-2.0` supports 480p/720p/1080p/4K for 4–15 seconds. `seedance-2.5-draft` is 480p-only; `seedance-2.5-flash` supports 480p/720p; `seedance-2.5` supports through 4K. All three 2.5 profiles run 4–30 seconds and use the same five ratios.
-- `wan3.0-official` is the public alias for ZeeQi's `wan3.0-yuanlian` upstream model. It accepts 2–30 seconds, `-1` for automatic duration, 480p/720p/1080p, the seven documented ratios (`adaptive`, `21:9`, `16:9`, `4:3`, `1:1`, `3:4`, `9:16`), up to 10 images/5 videos/5 audio references, and the optional `prompt_extend`, `watermark`, `generate_audio`, and `seed` fields.
+- `wan3.0-official` accepts 2–30 seconds, `-1` for automatic duration, 480p/720p/1080p, the seven documented ratios (`adaptive`, `21:9`, `16:9`, `4:3`, `1:1`, `3:4`, `9:16`), up to 10 images, 5 videos, and 5 audio references, and the optional `prompt_extend`, `watermark`, `generate_audio`, and `seed` fields.
+- `muse-video-2.0` takes 4–30 seconds and `muse-video-2.0-60s` takes 4–60 seconds. Both output 720p. The 20-image limit includes the first and last frames, and both models also accept up to 5 video and 5 audio references.
 
 ## Task Safety
 

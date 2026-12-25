@@ -572,7 +572,7 @@ def select_configuration(state: dict[str, Any], args: argparse.Namespace) -> Non
     last_frame = state.get("last_frame_image_url")
     if (first_frame or last_frame) and not profile.get("supports_first_last_frames"):
         raise SkillError(f"{args.model} does not support first/last-frame input")
-    if first_frame and (main_image or reference_images or reference_videos or reference_audios):
+    if first_frame and not profile.get("allows_mixed_frame_references") and (main_image or reference_images or reference_videos or reference_audios):
         raise SkillError("first/last-frame input cannot be combined with other reference media")
     if profile["adapter"] == "grok" and (reference_images or reference_videos or reference_audios or first_frame or last_frame):
         raise SkillError(f"{args.model} accepts one image input, not reference arrays, video/audio, or first/last frames")
